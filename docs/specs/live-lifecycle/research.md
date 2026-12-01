@@ -58,10 +58,12 @@ is approved.
   stops normalising, more web globals exist, and Node.js is 24.22.1
   (12.4.25b1, C19). None of them adds transport, routing, automation or
   Set open/save.
-- Installing an extension now shows a confirmation dialog (C20). The
-  packaged `.ablx` failure in `docs/dev-loop.md` predates that build, so
-  it is worth retrying: a working packaged install would let
-  `awh live up` skip `extensions-cli run`.
+- Installing an extension now shows a confirmation dialog (C20). A retry
+  of the packaged `.ablx` on 12.4.25b2 showed that dialog and installed
+  the files, but after a restart the extension still never started (no
+  Extension Host, no log line, gateway unreachable). Details are in the
+  M0 checklist in `docs/dev-loop.md`. `awh live up` still needs
+  `extensions-cli run`.
 - A Live 13 public beta started on 2026-11-10 (13.0b25) and carries the
   SDK (C21). The Live 12 beta line continues in parallel (12.4.25b2,
   2026-11-18).
