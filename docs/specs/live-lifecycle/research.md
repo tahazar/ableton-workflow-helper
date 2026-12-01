@@ -133,6 +133,8 @@ need the owner's decision.
   counts as changed with no edits, so `down` after `up --set <template>`
   will hit the dialog almost every time. The `osascript` call also needs
   its own timeout below 120 s, or `down` waits on AppleScript's.
+  Wrapping the call in `with timeout of 15 seconds … end timeout` made it
+  exit 1 with `-1712` after 15 s, with Live still on the dialog.
 - **AC-1** with Live already running and an unsaved Set open: `open -a`
   returns 0 while Live waits on the save dialog, so success from `open`
   does not mean the Set opened.
