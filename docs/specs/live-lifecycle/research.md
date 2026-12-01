@@ -64,23 +64,79 @@ is approved.
   `awh live up` skip `extensions-cli run`.
 - A Live 13 public beta started on 2026-11-10 (13.0b25) and carries the
   SDK (C21). The Live 12 beta line continues in parallel (12.4.25b2,
-  2026-11-18). Whether the SDK download or API version changed is only
-  visible on Centercode; `pnpm setup:sdk` with the latest download
-  answers it.
+  2026-11-18).
+- The Centercode download on 2026-12-01 is still
+  `extensions-sdk-1.0.0-beta.1.zip`, and its three tarballs are
+  byte-identical (same SHA-256) to the copy already under `vendor/`.
+  `EXTENSIONS_API_VERSIONS` is `["1.0.0"]`, so the shim needs no update.
+  The checks below ran on Live 12.4.25b2
+  (`/Applications/Ableton Live 12 Beta.app`) with `extensions-cli`
+  1.0.0-beta.1.
 
-## Unverified (owner checks on the Mac)
+## Measured on the Mac, 2026-12-01
 
-- **U1.** Whether `extensions-cli run` starts Live when Live is not
-  running, or needs Live open first (C12). This decides the order of the
-  steps in `up`.
-- **U2.** Whether `extensions-cli run` exits when Live quits, and whether
-  it reconnects after a Live restart (C13).
-- **U3.** The process name for `pgrep`, and whether `open -a <app>
-  <file.als>` opens a second Set in a running Live by asking to save the
-  first (C14).
-- **U4.** Whether asking Live to quit through macOS scripting (`osascript
-  -e 'quit app "…"'`) shows the "save changes?" dialog for an edited Set
-  (C15). AC-7 assumes it does.
+All on Live 12.4.25b2, macOS 15.5, with throwaway Sets in a temporary
+directory.
+
+- **U1.** `extensions-cli run` does not start Live. With Live quit, and
+  with `--live` naming the app, it starts the Extension Host, prints
+  `Failed to connect to Live within 10s`, and exits 1. With no `--live`
+  and no `EXTENSION_HOST_PATH` it exits 1 at once with `No Extension Host
+  path provided`. With Live open it prints `Connected to Live` and
+  `awh ping` answers with the SDK bridge. So `up` opens Live first, waits
+  for its window, then starts `extensions-cli` (C12).
+- **U2.** `extensions-cli run` keeps running when Live quits, and the
+  gateway keeps answering. After a normal quit, `awh ping` still reported
+  `gateway OK` and `awh status` returned the last Set it had seen (23
+  tracks) within a second, with no Live process running. After Live was
+  started again, the same host still served that old Set: a track added in
+  the new Live did not appear (23 tracks against 24) until the CLI was
+  restarted. The host does not reconnect, and a ping that answers does not
+  prove Live is there. Stopping the CLI with SIGTERM exits 0 and takes the
+  Extension Host with it (C13).
+- **U3.** The process is `/Applications/<app>.app/Contents/MacOS/Live`, so
+  `pgrep -x Live` finds it. The stable Suite and the beta share that name
+  and the bundle ID `com.ableton.live`, so with both installed only the
+  path (`pgrep -f '<app>.app/Contents/MacOS/Live$'`) or a recorded PID
+  tells them apart. `open -a <app> B.als` always returns 0 at once. With
+  the current Set saved and unchanged, Live switches to B without a
+  dialog. With unsaved changes, Live asks "Save changes to "A" before
+  closing?" and waits. Live also counts a Set as changed right after
+  opening it when the file was not saved by this Live (a copy of the
+  default template, or a new Untitled Set), so the first switch away from
+  such a Set always asks. Live refuses to save a Set that is not inside a
+  Project folder (a folder holding `Ableton Project Info/`) and offers
+  only Save As (C14).
+- **U4.** `osascript -e 'quit app "Ableton Live 12 Beta"'` on an edited
+  Set shows the same save-changes dialog and blocks. If nobody answers,
+  `osascript` gives up after 120 s with `AppleEvent timed out (-1712)` and
+  exits 1, and Live keeps waiting on the dialog. Choosing Cancel makes it
+  exit 1 with `User canceled (-128)`, and Live keeps running. With the Set
+  saved and unchanged, `osascript` exits 0 within a second and the process
+  is gone about 4 s later. Quitting by the name "Live" would not say which
+  of the two installed apps is meant (C15).
+
+## Conflicts with the acceptance criteria
+
+These come from the measurements above. The criteria are unchanged and
+need the owner's decision.
+
+- **AC-2 and AC-5** treat "the gateway answers `GET /ping`" as the
+  gateway being up. U2 shows the gateway answers, and serves stale data,
+  after Live has quit or restarted. `up` and `status` need a second check
+  that Live is running, and the PID it connected to is the one now
+  running, before they report the gateway as up.
+- **AC-7** holds: a normal quit waits on the dialog when there are unsaved
+  changes. But a Set opened from the template, or a new Untitled Set,
+  counts as changed with no edits, so `down` after `up --set <template>`
+  will hit the dialog almost every time. The `osascript` call also needs
+  its own timeout below 120 s, or `down` waits on AppleScript's.
+- **AC-1** with Live already running and an unsaved Set open: `open -a`
+  returns 0 while Live waits on the save dialog, so success from `open`
+  does not mean the Set opened.
+
+## Unverified
+
 - **U5.** Whether any start-up option skips crash recovery or other
   dialogs. Ableton's `Options.txt` article lists only experimental options
   (graphics, plug-in parameters, APC, Apple Silicon) and none for dialogs
@@ -149,16 +205,28 @@ is approved.
   retrieved: 2026-12-01
 - id: C12
   claim: extensions-cli run either starts Live or needs it already running.
-  status: unverified
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: extensions-cli run does not start Live.
+  measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 - id: C13
   claim: extensions-cli run exits, or reconnects, when Live quits and restarts.
-  status: unverified
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: The host does not reconnect, and a ping that answers does not prove Live is there.
+  measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 - id: C14
   claim: Live's process name and how open -a behaves with a Set already open.
-  status: unverified
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: With the current Set saved and unchanged, Live switches to B without a dialog.
+  measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 - id: C15
   claim: Quitting Live through osascript shows the save-changes dialog for an edited Set.
-  status: unverified
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: on an edited Set shows the same save-changes dialog and blocks.
+  measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 - id: C16
   claim: Options.txt enables experimental, unsupported options; its examples include none for dialogs.
   source: https://help.ableton.com/hc/en-us/articles/6003224107292-Options-txt-file
