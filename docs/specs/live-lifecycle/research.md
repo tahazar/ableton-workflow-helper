@@ -6,11 +6,12 @@
 
 ## Sourcing note
 
-`www.ableton.com` and `help.ableton.com` are blocked by the cloud
-session's network policy (HTTP 403 from the proxy on 2026-12-01). Facts
-about Live and `extensions-cli` therefore come from the repository's own
-records or are marked unverified. The owner checks those on the Mac before
-the design is approved.
+Ableton's release notes and Knowledge Base were read on 2026-12-01
+(`help.ableton.com` through a browser, because it answers scripted
+requests with a bot check). Neither covers how `extensions-cli` or Live's
+process behaves, so those facts come from the repository's own records or
+are marked unverified. The owner checks them on the Mac before the design
+is approved.
 
 ## What exists and can be reused
 
@@ -45,6 +46,28 @@ the design is approved.
 - `process.kill(pid, 0)` checks that a recorded PID still exists (C11), so
   `status` and `down` can tell a stale record from a running host.
 
+## SDK and beta status, 2026-12-01
+
+- The SDK is still beta-only. It shipped with the Live 12.4.5 beta on
+  2026-06-02 (C17), and the stable Live 12 release notes do not mention
+  it.
+- Since the API version this repo pins (`1.0.0`, `1.0.0-beta.1`), the
+  Live 12 beta notes list fixes and runtime changes but no new API
+  surface: the Extension Host connects more reliably (12.4.5b4, C18),
+  `tempDirectory` access errors on macOS are fixed, `renderPreFxAudio`
+  stops normalising, more web globals exist, and Node.js is 24.22.1
+  (12.4.25b1, C19). None of them adds transport, routing, automation or
+  Set open/save.
+- Installing an extension now shows a confirmation dialog (C20). The
+  packaged `.ablx` failure in `docs/dev-loop.md` predates that build, so
+  it is worth retrying: a working packaged install would let
+  `awh live up` skip `extensions-cli run`.
+- A Live 13 public beta started on 2026-11-10 (13.0b25) and carries the
+  SDK (C21). The Live 12 beta line continues in parallel (12.4.25b2,
+  2026-11-18). Whether the SDK download or API version changed is only
+  visible on Centercode; `pnpm setup:sdk` with the latest download
+  answers it.
+
 ## Unverified (owner checks on the Mac)
 
 - **U1.** Whether `extensions-cli run` starts Live when Live is not
@@ -58,9 +81,11 @@ the design is approved.
 - **U4.** Whether asking Live to quit through macOS scripting (`osascript
   -e 'quit app "…"'`) shows the "save changes?" dialog for an edited Set
   (C15). AC-7 assumes it does.
-- **U5.** Whether Live has a supported start-up option that skips crash
-  recovery or other dialogs (C16). Ableton documents an `Options.txt` file,
-  but its options could not be read from here.
+- **U5.** Whether any start-up option skips crash recovery or other
+  dialogs. Ableton's `Options.txt` article lists only experimental options
+  (graphics, plug-in parameters, APC, Apple Silicon) and none for dialogs
+  (C16). An undocumented option may exist; the design should not rely on
+  one.
 
 ```citations
 - id: C1
@@ -135,6 +160,40 @@ the design is approved.
   claim: Quitting Live through osascript shows the save-changes dialog for an edited Set.
   status: unverified
 - id: C16
-  claim: Live has a supported start-up option that suppresses crash recovery dialogs.
-  status: unverified
+  claim: Options.txt enables experimental, unsupported options; its examples include none for dialogs.
+  source: https://help.ableton.com/hc/en-us/articles/6003224107292-Options-txt-file
+  tier: 1
+  quote: The Options.txt file can enable a few experimental and unsupported features in Ableton Live.
+  retrieved: 2026-12-01
+  override: help.ableton.com answers scripted requests with a Cloudflare challenge; read in headless Chromium
+- id: C17
+  claim: The Extensions SDK shipped with the Live 12.4.5 beta.
+  source: https://www.ableton.com/en/release-notes/live-12-beta/
+  tier: 1
+  quote: The Extensions SDK is now available as part of the12.4.5 beta.
+  retrieved: 2026-12-01
+- id: C18
+  claim: The Extension Host connects to Live more reliably from 12.4.5b4.
+  source: https://www.ableton.com/en/release-notes/live-12-beta/
+  tier: 1
+  quote: The Extension Host now connects to Live more reliably.
+  retrieved: 2026-12-01
+- id: C19
+  claim: 12.4.25b1 updated the SDK's Node.js runtime.
+  source: https://www.ableton.com/en/release-notes/live-12-beta/
+  tier: 1
+  quote: "Extensions SDK: Updated Node.js to version 24.22.1."
+  retrieved: 2026-12-01
+- id: C20
+  claim: Live shows a confirmation dialog when installing an extension.
+  source: https://www.ableton.com/en/release-notes/live-12-beta/
+  tier: 1
+  quote: A confirmation dialog is now shown when installing an Extension.
+  retrieved: 2026-12-01
+- id: C21
+  claim: The Live 13 beta includes the Extensions SDK.
+  source: https://www.ableton.com/en/release-notes/live-13-beta/
+  tier: 1
+  quote: "Extensions SDK: Step sequencer clips are no longer considered MIDI clips."
+  retrieved: 2026-12-01
 ```
