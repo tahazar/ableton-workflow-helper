@@ -178,6 +178,18 @@ resolves each one; its "Changes since the first draft" says how.
   attached and Live already running, so either the cold start or the
   extension may mark the Set changed. Check both apart before relying on
   the workaround.
+- **U9.** Whether the Extension Host's parent process is `extensions-cli`
+  (C25). Its executable is `<app>/Contents/Helpers/ExtensionHost/node`:
+  `pgrep -lf` during U1 listed it as `/Applications/Ableton Live 12
+  Beta.app/Contents/Helpers/ExtensionHost/node`. Check: during
+  `extensions-cli run`, `ps -o pid=,ppid=,comm=` for both.
+- **U10.** What `osascript -e 'quit app "…"'` returns when run over SSH,
+  where macOS may refuse Apple Events (`-1743`) (C26). Check: run the
+  quit from an SSH session to the Mac with a throwaway Set open.
+- **U11.** Whether the extension's runtime exposes inherited variables as
+  `process.env` (C27). U8 saw `AWH_PORT` in the Extension Host's
+  environment with `ps eww`, not from inside the extension. Check: log
+  `process.env.AWH_PORT` once from the extension in dev mode.
 
 ```citations
 - id: C1
@@ -315,4 +327,13 @@ resolves each one; its "Changes since the first draft" says how.
   tier: 1
   quote: both appeared in `ps eww` for the Extension Host
   measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
+- id: C25
+  claim: The Extension Host's parent process is extensions-cli.
+  status: unverified
+- id: C26
+  claim: osascript quit over SSH fails with -1743 or works as locally.
+  status: unverified
+- id: C27
+  claim: The extension can read AWH_PORT from process.env.
+  status: unverified
 ```
