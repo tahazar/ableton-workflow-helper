@@ -1,8 +1,8 @@
 # Requirements: save and new Set (`awh live save | new`, `down --save`)
 
-- Status: draft, 2026-12-01 (needs owner approval before design).
-  Approval waits on the measurements listed under "Open questions"; a
-  result that contradicts a criterion is fixed here first.
+- Status: draft, 2026-12-01; revised after the measurements of
+  2026-12-02 (`research.md` M10 to M17). Needs owner approval before
+  design; what is still open is under "Open questions".
 - Research: `research.md` in this folder
 - Depends on: `docs/specs/live-lifecycle/` (draft, branch
   `claude/zealous-albattani-979ual`). Its terms (target app, gateway
@@ -59,31 +59,27 @@ in AC-S19 once.
 - **Set path.** The absolute path of the Set file the session's Live has
   open, as the session knows it (AC-S4). When none is recorded, the Set
   path is unknown.
-- **Pending Set path.** The path of a Set `awh` asked Live to open whose
-  name the main window has not shown yet (AC-S4).
+- **Pending Set path.** The path of a Set `awh` asked Live to open that
+  the main window does not show yet (AC-S4).
 - **Main window.** Live's document window, not a dialog or panel in
   front of it.
-- **Names the Set.** The main window's title shows the file name of the
-  Set without `.als` and the name of its Project folder (the exact
-  format is `research.md`, U7; if U7 finds the title shows less, this
-  term and the same-name refusal in AC-S13 are revised before
-  approval). Names are compared after NFC normalization and full
-  Unicode case folding (so `ß` matches `ss`), as APFS compares file
-  names by default. On a case-sensitive volume this makes AC-S13
-  refuse more than it needs to, and lets AC-S4 promote a pending path
-  whose names differ only in case from the title's; AC-S13 rules out
-  the second for any Set `awh` opens.
-- **Unchanged check.** Reading the main window to see whether Live
-  counts the Set as changed. It needs the signal U7 looks for; if U7
-  finds none, AC-S9, AC-S11 and AC-S11a are revised before approval.
+- **Shows the Set.** The main window's `AXDocument` attribute is the
+  `file://` URL of the Set path, compared after both paths are
+  resolved to their real paths (Live reports `/private/tmp`, not
+  `/tmp`). The title holds only the file name and cannot tell Sets
+  apart (`research.md`, M13).
+- **Unchanged check.** Reading the `AXEdited` attribute of the main
+  window's close button: false means Live counts the Set as unchanged
+  (M13). Save Live Set is enabled exactly when it is true (M14).
 - **Writes stopped.** The supervisor has stopped the extension host and
   does not restart it until the step that needed it is over, so no
   gateway write can change the Set in between. This is an exception to
   lifecycle AC-2, which otherwise restarts the host after any exit; when
   the supervisor restarts it, the AC-2 backoff starts again at 2 s.
 - **Savable.** The Set path is known, the file exists, the file and its
-  folder are writable, the file's parent folder is a Project folder,
-  and the main window names the Set.
+  folder are writable, the file's parent folder or one of its
+  ancestors is a Project folder (M11), and the main window shows the
+  Set.
 - **Menu press.** Pressing a named item of Live's menu bar through
   System Events, addressed to the process whose `unix id` is the
   session's verified Live PID, never to a process found by name
@@ -91,7 +87,7 @@ in AC-S19 once.
 - **Panel command.** Any Live menu command that can open a file panel:
   New Live Set, Open Live Set, Save Live Set As, Save a Copy, Save Live
   Set As Template, Collect All and Save, and any item whose title ends
-  in an ellipsis.
+  in `...` (Live uses three ASCII dots, M14).
 - **Press timeout.** The Apple-event timeout `awh` puts on each
   `osascript` call: 10 s. A command whose `--timeout` is not longer than
   the press timeout fails before acting and says why, as lifecycle AC-25
@@ -132,8 +128,8 @@ in AC-S19 once.
   any app. Menu presses go through one allowlist of exact titles that
   holds only File > Save Live Set, and a press outside it is refused
   before any `osascript` runs. The only other actions on Live's GUI are
-  reads of menus and window titles and, only if `research.md` U1 shows a
-  press needs it, bringing the session's Live (by PID) to the front.
+  reads of menus and window attributes. Nothing brings Live to the
+  front: the press works with Live behind another app (M10).
 - **AC-S3** When a Live process from another app runs, each command shall
   act on nothing and exit non-zero, naming it, as lifecycle AC-12 does.
   The supervisor applies this check and lifecycle AC-35 (`--live` and
@@ -147,16 +143,13 @@ in AC-S19 once.
   open it, and clear the Set path. When that Live is not running yet
   (a cold start, or the route that quits and relaunches Live), the
   Set path stays cleared and nothing is pending until its PID is
-  known; the pending path is recorded then, before its title is first
-  read. The supervisor, not the command,
-  promotes the pending Set path to the Set path when the main window
-  names the pending one, also after the command has timed out. The
-  previous Set cannot be mistaken for it: AC-S13 refuses a new Set
-  whose names match the open Set's, and lifecycle AC-11 means `up
-  --set` never opens over another Set. The supervisor keeps reading
-  the title every few seconds until it promotes the path, and stops
-  when the session ends or the pending path is cleared; a denied read
-  clears the pending path and logs why at warn level.
+  known; the pending path is recorded then, before the main window is
+  first read. The supervisor, not the command, promotes the pending
+  Set path to the Set path when the main window shows the pending Set,
+  also after the command has timed out. The supervisor keeps reading
+  the main window every few seconds until it promotes the path, and
+  stops when the session ends or the pending path is cleared; a denied
+  read clears the pending path and logs why at warn level.
   While a pending Set path is recorded, `awh live save`, `awh live new`
   and `awh live down --save` act on nothing, exit non-zero, and say
   that Live has not shown that Set yet: it is still loading, or a
@@ -165,7 +158,7 @@ in AC-S19 once.
   their Live is no longer the session's verified Live, and when a Live
   the session did not launch is adopted (lifecycle AC-5, AC-8), unless
   it is that same verified Live. It clears the Set path when a check
-  finds the main window names another Set. A supervisor started for
+  finds the main window shows another Set. A supervisor started for
   the same verified Live keeps both. Nothing else changes them; in
   particular `awh live status` never does.
   When a denied read clears the pending path (here or in AC-S5), the
@@ -179,7 +172,7 @@ in AC-S19 once.
   says, the pending Set path is cleared and kept as unreadable as
   AC-S4 says, and it warns that the Set cannot be saved, wording the
   cause as AC-S19 does. When the read only timed out, it comes up the
-  same way, warns that the title could not be read yet, and the
+  same way, warns that the main window could not be read yet, and the
   supervisor keeps reading (AC-S4).
 - **AC-S6** Each `osascript` call shall run with the press timeout. When
   it times out, the command reports it as AC-S10 or AC-S19 says. While a
@@ -224,7 +217,9 @@ in AC-S19 once.
   `awh live save` shall press nothing, exit non-zero, and print the File
   menu's item titles. When it is disabled, it shall do the same and say
   that a dialog is probably open in Live, except when the unchanged
-  check shows the Set unchanged, which counts as save confirmed (U13).
+  check shows the Set unchanged, which counts as save confirmed. A
+  press on a disabled item exits 0 and writes nothing (M14), so the
+  state is read before every press.
 - **AC-S11a** Only for `awh live new` and `awh live down --save`: after
   their save is confirmed, and immediately before `new` opens another
   Set or `down --save` asks Live to quit, the supervisor shall make the
@@ -232,8 +227,10 @@ in AC-S19 once.
   change the Set in between). When it shows the Set as changed, it shall
   neither open nor quit, restart the extension host, exit non-zero, and
   say that Live still counts the Set as changed after the save, so
-  opening or quitting would stop on "Save changes?" (`research.md` U6,
-  U7).
+  opening or quitting would stop on "Save changes?". On Live
+  12.4.25b2 a saved Set read as unchanged and both routes ran with no
+  dialog, with and without the extension (M15); this check guards
+  against a Live that behaves otherwise.
 
 ### `awh live new`
 
@@ -259,13 +256,13 @@ in AC-S19 once.
   4. after AC-S11a passes, open `<dest.als>` in the running Live (an
      exception to lifecycle AC-11, which refuses to open a Set in a
      running Live because of "Save changes?"; AC-S11a rules that out
-     here), by switching Sets in it or, if the design picks it after U6, by
+     here), by switching Sets in it or, if the design picks it, by
      quitting and relaunching it (that route needs a Live the session
      launched, or `--quit-live`, as lifecycle AC-22 does, and otherwise
      fails in step 1); when no Live is running, bring the session up as
      `awh live up --set <dest.als>` does (lifecycle AC-7); either way,
      record `<dest.als>` as the pending Set path (AC-S4);
-  5. once the main window names the new Set and the supervisor has
+  5. once the main window shows the new Set and the supervisor has
      promoted it to the Set path, start an extension host, and exit 0
      once the gateway is attached through a host started after that. A
      host from before the switch would still serve the previous Set
@@ -284,9 +281,6 @@ in AC-S19 once.
     folder, or any of its ancestors up to `/` is a Project folder (the
     manual warns against saving into an existing project, `research.md`
     C16);
-  - when a Live is running, `<dest.als>` has the same file name and
-    its parent folder the same name as the open Set's, since the window
-    title could not tell them apart (AC-S4);
   - the template has no `Creator` header, or its last word (for
     example `12.4.25b2` in `Ableton Live 12.4.25b2`) is not exactly the
     version of the Live that will open `<dest.als>`: the running
@@ -364,12 +358,12 @@ Each of these is an obligation the design states and tests:
 
 - How the supervisor runs `osascript` (one process per call or a
   long-lived one).
-- The exact menu-item and window-title reads, and the unchanged check,
-  from U7, U8 and U13.
+- The exact menu-item and window-attribute reads, and the unchanged
+  check, from M13 and M14.
 - How "Save confirmed" polls, and how it avoids reading a file Live is
-  still writing (U4).
+  still writing (U4; each save gives the file a new inode, M12).
 - Whether a new Set switches inside the running Live or restarts Live
-  (U6, U12).
+  (M15, U12).
 - How the template's `Creator` and the version of the Live that will
   open the new Set are read (AC-S13), reusing `ungzipAlc`, including
   a running Live that was updated on disk, so it is older than its
@@ -380,15 +374,11 @@ Each of these is an obligation the design states and tests:
 - A person must grant Accessibility and Automation permission once, in
   a logged-in macOS session. Which app receives the grant when the
   supervisor runs detached or over SSH is unknown until U2.
-- Saving in the background (Live not frontmost, minimized, screen
-  locked) is unmeasured (U1, U3). If it needs Live in front, the design
-  says so and the run needs an unlocked screen.
+- Saving with Live behind another app works (M10). Saving with Live
+  minimized, on another Space or with the screen locked is unmeasured
+  (U1, U3).
 - Menu titles are matched in English. Other UI languages fail as AC-S11
   says.
-- Two Sets with the same file and Project folder names in different
-  places look the same in the window title. AC-S13 refuses that for a
-  Set `awh` opens; a Set a person opens with the same names as the
-  session's Set is not detected.
 - Samples from outside the Project folder are not collected (Collect
   All and Save is a panel command), so a Set that uses them depends on
   those files staying where they are.
@@ -410,22 +400,24 @@ with a Set `awh` did not open: AC-S7, AC-S14).
 Tests fake only process boundaries, as the lifecycle tests do, and never
 see a real Live:
 
-- a fake `osascript` that answers menu and window-title reads for the
-  fake Live's PID, and on a Save Live Set press rewrites the fake Set
-  file and its `Backup/` entry, with modes for denied permission, a
-  pending permission prompt (timeout), a missing or disabled item, a
-  window naming another Set, an unchanged Set, a Set still changed
-  after its save, and a save that never completes;
-- a fake `open` that switches the fake Live's open Set and window title,
-  at once, after a delay longer than the timeout, or never (a "Save
-  changes?" state);
+- a fake `osascript` that answers menu and window-attribute reads
+  (`AXDocument`, `AXEdited`) for the fake Live's PID, and on a Save
+  Live Set press gives the fake Set file a new inode and moves the old
+  one to `Backup/`, with modes for denied permission, a pending
+  permission prompt (timeout), a missing item, a disabled item whose
+  press exits 0 and does nothing, a window showing another Set, an
+  unchanged Set, a Set still changed after its save, and a save that
+  never completes;
+- a fake `open` that switches the fake Live's open Set and its
+  `AXDocument`, at once, after a delay longer than the timeout, or
+  never (a "Save changes?" state);
 - the fake Extension Host from the lifecycle tests;
 - a unit test that the press allowlist refuses every title but Save
   Live Set (AC-S2), and a check that no test ever asks the fake
   `osascript` for a keystroke;
 - an end-to-end test of the run in "Goal" against these fakes, one
   where a gateway write arrives while `new` or `down --save` saves, and
-  one where the window names the new Set only after `new` has timed out;
+  one where the window shows the new Set only after `new` has timed out;
 - tests of AC-S15 with and without a pre-existing empty destination
   folder, and of AC-S12 step 3 with a read-only (`0444`) template, a
   read-only (`0555`) template folder and a locked (`chflags uchg`)
@@ -446,16 +438,14 @@ files offline, Windows, non-English UI languages, and a save state in
 
 ## Open questions
 
-- Measure before approval (`research.md`): U1 (background press), U2
-  (permission attribution and error codes), U5 (hand-made Project
-  folder), U6 (unchanged after save), U7 (window title and changed
-  state), U8 (menu titles), U13 (Save on an unchanged Set) and the
-  Suite `Creator` header in U14, which AC-S13's "last word" rule rests
-  on. U3, U4, U9 to U12 and the rest of U14 can follow during design:
-  AC-S12 starts a fresh extension host after every switch whatever U12
-  shows, and AC-S13 refuses templates from another Live version.
+- Before approval: U2 (which app needs the permissions when the
+  supervisor runs detached, and the error codes when they are
+  missing) and the Suite `Creator` header in U14, which AC-S13's "last
+  word" rule rests on. U1, U5, U6, U7, U8 and U13 are measured (M10 to
+  M16).
+- During design: U3, U4, U9 to U12 and the rest of U14. AC-S12 starts
+  a fresh extension host after every switch whatever U12 shows, and
+  AC-S13 refuses templates from another Live version.
 - Whether a new Set switches inside the running Live or restarts Live
-  (research, "Restart per Set"). Switching is faster; a restart avoids
-  U12. Both routes, and `down --save`, need U6 to show that a saved Set
-  reads as unchanged: if it does not, the feature as written cannot
-  work and the requirements go back to the owner.
+  (research, "Restart per Set"). Both work without a dialog after a
+  save (M15); switching is faster, and a restart avoids U12.
