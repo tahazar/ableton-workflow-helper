@@ -357,12 +357,8 @@ socket file first.
 `packages/extension/src/main.ts` passes `gatewayPort(process.env)` instead
 of `DEFAULT_GATEWAY_PORT`. `gatewayPort` lives in `@awh/core` beside
 `DEFAULT_GATEWAY_PORT` and is tested there (AC-31). U8 showed `AWH_PORT`
-in the Extension Host's environment; whether the extension's runtime
-exposes it as `process.env` is U11, checked by logging it once in dev
-mode before AC-31's test is written. Until then, a session on a port
-other than 8720 that is not attached when its `up` times out gets the
-start-up-dialog message with a note added that the extension may not
-bind other ports yet (U11). Tests are unaffected: their fake host binds
+in the Extension Host's environment, and U11 confirmed the extension
+reads it from `process.env` (2026-12-02). Tests are unaffected: their fake host binds
 the port it is given.
 
 ## Supervisor state machine
@@ -444,8 +440,7 @@ while such an `up` waits. It is answered "failed" with the AC-16 message
 when its own timeout passes, chosen from the snapshot in this order:
 Live `other app`; state `launching` or `noLive` ("Live did not start");
 gateway `blocked` or `held`, with the holder; Remote silent; otherwise
-the start-up-dialog message, with the U11 note when the port is not
-8720. Each `up`
+the start-up-dialog message. Each `up`
 re-applies AC-35, AC-11 and AC-12 when it arrives (AC-36), and in
 `launching` it is refused when its `set` differs from the one being
 opened.
@@ -671,8 +666,8 @@ socket protocol's requests directly, to test the supervisor's own checks
    code; `GatewayError` keeps its code; a failed spawn keeps its cause.
 8. **Sources.** Process facts rest on U1 to U4, U6, U8, U9 and U12, and
    Node's documentation (C8 to C11); `rename` and `link` atomicity and
-   the reuse rule for process-group IDs are POSIX. U7, U10 and U11 are
-   unmeasured and named where they matter.
+   the reuse rule for process-group IDs are POSIX. U10 is unmeasured and
+   named where it matters; U7 and U11 were measured on 2026-12-02.
 9. **Definition of done.** Typical Flows entry, negative controls (each
    command against a gateway that answers but is not attached), the
    occupied-but-empty rows above, and the typed `/ping` wrapper.
@@ -683,9 +678,10 @@ socket protocol's requests directly, to test the supervisor's own checks
 
 ## Open
 
-- U7 (template opens unchanged), and the cold-start time from Live's
-  `open` to a possible connection, which sets the 60 s default.
+- The cold-start time from Live's `open` to a possible connection,
+  which sets the 60 s default (14 s measured once, `research.md`).
 - U10: `osascript` over SSH (`-1743`).
-- U11: whether the extension sees `AWH_PORT` (AC-31 only).
+- U7 and U11 were measured on 2026-12-02 (`research.md`): the template
+  still asks to save, and the extension sees `AWH_PORT`.
 - A start-up dialog is logged in Live's `Log.txt` as a `Message Box:`
   line (`research.md`, U12), a candidate signal for the deferred AC-33.

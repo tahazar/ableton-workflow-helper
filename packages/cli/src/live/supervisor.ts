@@ -46,7 +46,6 @@ import {
   type LockContent,
   type RunRecord,
 } from "./state.js";
-import { DEFAULT_GATEWAY_PORT } from "@awh/core";
 
 /** Timings; tests shrink them through the hidden `--timings` option (design.md, "Tests"). */
 export interface Timings {
@@ -544,13 +543,9 @@ class Supervisor {
         `Check that the device is in the Set and enabled. ${NEXT_STEPS}`
       );
     }
-    const u11 =
-      this.record.port === DEFAULT_GATEWAY_PORT
-        ? ""
-        : ` The extension may not yet bind ports other than ${DEFAULT_GATEWAY_PORT} (research.md, U11).`;
     return (
       `The gateway did not attach within ${seconds} s. Live is up, so a start-up dialog such as crash recovery is the likeliest cause: ` +
-      `answer it in Live. The extension's output is in the supervisor's log, ${this.files.log}.${u11} ${NEXT_STEPS}`
+      `answer it in Live. The extension's output is in the supervisor's log, ${this.files.log}. ${NEXT_STEPS}`
     );
   }
 
