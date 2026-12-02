@@ -495,6 +495,10 @@ Otherwise:
 
 Exit 0 only when the gateway is `up` (AC-19).
 
+With the global `--json`, `status` prints one object: `{live: {state,
+pid?, app?}, supervisor: {state, pid?}, gateway: {state, bridge?, port},
+remote: {state, version?}}`, using the state names above.
+
 ### `awh live down`
 
 Flags: `--quit-live`, `--force`, `--end-supervisor`, `--timeout`,
@@ -561,8 +565,12 @@ so a clock step on a CI machine cannot change a process's start time. `lsof` is 
 is. The test setup checks that it is on `PATH` and fails with that
 message if not, rather than skipping.
 
-The platform is a parameter of the command module, so AC-30 passes
-`"linux"`. `gatewayPort` (AC-31) has unit tests in `@awh/core`.
+The platform is a parameter: `run(argv, io, deps)` takes an optional
+`{ platform }`, defaulting to `process.platform`, so AC-30 passes
+`"linux"`. `--timings` takes `{pollMs, backoffMs, backoffMaxMs,
+forcePointMs, unresponsiveMs, stopGraceMs}`. Tests may also send the
+socket protocol's requests directly, to test the supervisor's own checks
+(AC-36). `gatewayPort` (AC-31) has unit tests in `@awh/core`.
 
 ## Reuse
 
