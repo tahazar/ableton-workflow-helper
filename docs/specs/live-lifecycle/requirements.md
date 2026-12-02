@@ -1,6 +1,6 @@
 # Requirements: Live lifecycle (`awh live up | status | down`)
 
-- Status: draft, 2026-12-01 (needs owner approval before design)
+- Status: approved, 2026-12-01, by the owner
 - Research: `research.md` in this folder
 
 ## Goal

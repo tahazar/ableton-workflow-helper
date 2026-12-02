@@ -1,6 +1,6 @@
 # Design: Live lifecycle (`awh live up | status | down`)
 
-- Status: reviewed, 2026-12-01 (five fresh-context reviews; awaiting owner approval)
+- Status: approved, 2026-12-01, by the owner
 - Requirements: `requirements.md` (draft, AC-1 to AC-38)
 - Research: `research.md`
 
