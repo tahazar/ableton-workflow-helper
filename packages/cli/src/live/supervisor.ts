@@ -706,17 +706,31 @@ class Supervisor {
   private async pollLoop(): Promise<void> {
     for (;;) {
       if (this.state === "stopping") return;
-      try {
-        if (!(await this.keepLock())) return;
-        await this.poll();
-        await this.keepRecord();
-        await this.answerUps();
-      } catch (err) {
-        // A failed probe is not an event: the state stays, and the next poll looks again.
-        this.log("warn", `poll failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
+      if (!(await this.pollOnce())) return;
       await sleep(this.t.pollMs);
     }
+  }
+
+  /** One turn of the loop; false when the supervisor is to stop polling. */
+  private async pollOnce(): Promise<boolean> {
+    try {
+      if (!(await this.keepLock())) return false;
+      await this.poll();
+      await this.keepRecord();
+    } catch (err) {
+      // A failed probe is not an event: the state stays, and the next poll looks again.
+      this.log("warn", `poll failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      // Apart from the poll, so waiters still get their AC-16 answer while probes keep failing.
+      await this.answerUps();
+    } catch (err) {
+      this.log(
+        "warn",
+        `answering waiting ups failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return true;
   }
 
   /** Step 5 of the lock: re-link it when gone; row 1 when another verified holder owns it. */
