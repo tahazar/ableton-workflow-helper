@@ -65,7 +65,10 @@ in AC-S19 once.
   front of it.
 - **Names the Set.** The main window's title shows the file name of the
   Set without `.als` and the name of its Project folder (the exact
-  format is `research.md`, U7).
+  format is `research.md`, U7; if U7 finds the title shows less, this
+  term and the same-name refusal in AC-S13 are revised before
+  approval). Names are compared case-insensitively after Unicode
+  normalization, as APFS compares file names by default.
 - **Unchanged check.** Reading the main window to see whether Live
   counts the Set as changed. It needs the signal U7 looks for; if U7
   finds none, AC-S9, AC-S11 and AC-S11a are revised before approval.
@@ -90,7 +93,7 @@ in AC-S19 once.
   the press timeout fails before acting and says why, as lifecycle AC-25
   does for `--force`.
 - **Save confirmed.** Either the unchanged check showed the Set as
-  unchanged before any press while the file at the Set path exists, or, after a menu press, the Set file
+  unchanged before any press, or, after a menu press, the Set file
   itself differs from its state just before the press (inode, size,
   mtime or content hash) and gunzips completely to a document whose
   root element is closed. A new `Backup/` entry alone does not count:
@@ -135,19 +138,25 @@ in AC-S19 once.
   says.
 - **AC-S4** When `awh live up --set <file>` or `awh live new` asks Live
   to open a Set, the supervisor shall record it in the run record as the
-  pending Set path, with the PID and start time of that Live, and clear
-  the Set path. The supervisor, not the command, promotes the pending
-  Set path to the Set path when the main window, having stopped naming
-  the previous Set, names the pending one, also after the command has
-  timed out. It keeps reading the title every few seconds until then,
-  and stops when the session ends or the pending path is cleared; a
-  denied read clears the pending path and logs why at warn level.
+  pending Set path, with the PID and start time of the Live that will
+  open it (on a route that quits and relaunches Live, the relaunched
+  one), and clear the Set path. The supervisor, not the command,
+  promotes the pending Set path to the Set path when the main window
+  names the pending one, also after the command has timed out. The
+  previous Set cannot be mistaken for it: AC-S13 refuses a new Set
+  whose names match the open Set's, and lifecycle AC-11 means `up
+  --set` never opens over another Set. The supervisor keeps reading
+  the title every few seconds until it promotes the path, and stops
+  when the session ends or the pending path is cleared; a denied read
+  clears the pending path and logs why at warn level.
   While a pending Set path is recorded, `awh live save`, `awh live new`
   and `awh live down --save` act on nothing, exit non-zero, and say
-  that Live has not shown that Set yet. The supervisor clears both
-  paths when their Live is no longer the session's verified Live, and
-  when a Live the session did not launch is adopted (lifecycle AC-5,
-  AC-8), unless it is that same verified Live. It clears the Set path
+  that Live has not shown that Set yet, most likely because a "Save
+  changes?" dialog is waiting in Live for a person to answer. The
+  supervisor clears both paths when their Live is no longer the
+  session's verified Live, and when a Live the session did not launch
+  is adopted (lifecycle AC-5, AC-8), unless it is that same verified
+  Live. It clears the Set path
   when a check finds the main window names another Set. A supervisor
   started for the same verified Live keeps both. Nothing else changes
   them; in particular `awh live status` never does.
@@ -176,7 +185,10 @@ in AC-S19 once.
 - **AC-S7** When the Set path is unknown, `awh live save` shall press
   nothing, exit non-zero, and say that `awh` cannot save a Set it did not
   open and that a person can save or close it in Live. It suggests no
-  way to end the session that loses the Set's changes.
+  way to end the session that loses the Set's changes. When the Set
+  path is unknown because a denied window read cleared the pending Set
+  path (AC-S4), it instead names that path and the missing permission,
+  worded as AC-S19 says.
 - **AC-S8** When the Set path is known but its parent folder is not a
   Project folder, `awh live save` shall press nothing, exit non-zero, and
   say that Live would open a Save As panel that nothing can close
@@ -220,6 +232,10 @@ in AC-S19 once.
      folders, and make the parent a Project folder holding a copy of
      everything in the template's Project folder except `Backup/` and
      every `.als` file, plus the template Set copied to `<dest.als>`;
+     every copied file and folder is made writable by the owner
+     (locked flag cleared, owner write bit set), since a macOS copy
+     keeps a read-only template's mode and the new Set would otherwise
+     fail "savable" only after the agent has built it;
   4. after AC-S11a passes, open `<dest.als>` in the running Live (an
      exception to lifecycle AC-11, which refuses to open a Set in a
      running Live because of "Save changes?"; AC-S11a rules that out
@@ -251,12 +267,13 @@ in AC-S19 once.
   - when a Live is running, `<dest.als>` has the same file name and
     its parent folder the same name as the open Set's, since the window
     title could not tell them apart (AC-S4);
-  - the version in the template's `Creator` header (for example
-    `Ableton Live 12.4.25b2`) is not exactly the target app's version
-    (the first word of its `CFBundleShortVersionString`, for example
-    `12.4.25b2`; both formats in `research.md`, M9). A newer Live's file is refused by an older Live
-    (research, C20), and an older one's may raise a version dialog on
-    its first save (U11, U14). So every Live update needs the template
+  - the template has no `Creator` header, or its last word (for
+    example `12.4.25b2` in `Ableton Live 12.4.25b2`) is not exactly the
+    target app's version (the first word of its
+    `CFBundleShortVersionString`, for example `12.4.25b2`; both formats
+    in `research.md`, M9). A newer Live's file is refused by an older
+    Live (research, C20), and an older one's may raise a version dialog
+    on its first save (U11, U14). So every Live update needs the template
     saved again, and the message says to open the template in the
     target Live and save it there.
 - **AC-S14** When a Live is running and its Set is not savable, `awh live
@@ -326,7 +343,9 @@ Each of these is an obligation the design states and tests:
 - Whether a new Set switches inside the running Live or restarts Live
   (U6, U12).
 - How the template's `Creator` and the target app's version are read
-  (AC-S13), reusing `ungzipAlc`.
+  (AC-S13), reusing `ungzipAlc`, and what happens when Live was updated
+  on disk while running, so the running Live is older than its
+  `Info.plist`.
 
 ## Known limits
 
@@ -349,7 +368,8 @@ Each of these is an obligation the design states and tests:
   cannot be saved, since its path is unknown and Save As is never
   pressed.
 - Each Live update makes existing templates fail AC-S13 until they are
-  saved again in the new Live.
+  saved again in the new Live. The Suite's update from 12.3.5 to 12.3.6
+  on 2026-12-01 did this to every template saved in 12.3.5.
 
 ## Definition of done
 
@@ -379,7 +399,7 @@ see a real Live:
   where a gateway write arrives while `new` or `down --save` saves, and
   one where the window names the new Set only after `new` has timed out;
 - tests of AC-S15 with and without a pre-existing empty destination
-  folder;
+  folder, and of AC-S12 step 3 with a read-only (`0444`) template;
 - real files for templates and destinations in a temporary directory.
 
 ## Not in scope

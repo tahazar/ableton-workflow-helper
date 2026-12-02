@@ -292,9 +292,10 @@ version and date with each result.
   Save Live Set by the beta's PID and record that only the beta's Set is
   written.
 - **U11. Dialogs while saving.** Save a Set that was written by the
-  older Suite (12.3.5) from the beta, and a Set whose folder is read-only.
-  Record what Live shows, whether it is visible through accessibility as
-  a window or sheet of the Live process, and its title and buttons.
+  older Suite (12.3.6 since 2026-12-01) from the beta, and a Set whose
+  folder is read-only. Record what Live shows, whether it is visible
+  through accessibility as a window or sheet of the Live process, and
+  its title and buttons.
 - **U12. The gateway after a Set switch.** With the extension attached,
   open another Set with `open -a`. Record whether `awh status` shows the
   new Set (track count and names) without restarting `extensions-cli`.
