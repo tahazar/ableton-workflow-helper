@@ -215,6 +215,9 @@ class Supervisor {
   private backoffUntil = 0;
   private waiters = new Set<UpWaiter>();
   private ending = false;
+  /** The poll in progress, so a down can wait for it before cleaning up. */
+  private pollIteration: Promise<boolean> = Promise.resolve(true);
+  private polling = false;
   private blockedBy: number | "unidentified" | undefined;
   private launch:
     | { snapshot: Proc[]; at: number; set?: string; open?: { code: number; stderr: string } }
@@ -563,11 +566,29 @@ class Supervisor {
     const mismatch = sessionMismatch(this.record, req);
     if (mismatch !== undefined) return answer({ ok: false, liveEnded: false, error: mismatch });
     this.ending = true;
+    let ended = false;
+    try {
+      ended = await this.endSession(req, answer, socket);
+    } finally {
+      // A failure or a refusal leaves the session as it was, still polled.
+      if (!ended) this.resume();
+    }
+  }
+
+  /** The down itself; true once the session has ended and the reply is sent. */
+  private async endSession(
+    req: DownRequest,
+    answer: (result: DownResult) => void,
+    socket: Socket,
+  ): Promise<boolean> {
     const deadline = Date.now() + req.timeoutMs;
     await this.answerWaitingUps("failed: session ending");
     // Row 16: let a launch settle, so the Live it opens is recorded first.
     const launching = this.state === "launching";
     while (this.state === "launching" && Date.now() < deadline) await sleep(this.t.pollMs);
+    // A poll that began before the down could still start a host or rewrite
+    // the record; from here on polls do nothing (see poll).
+    await this.pollIteration;
     const live = this.record.live;
     let liveEnded = false;
     if (live !== undefined && (live.launched || req.quitLive) && (await verify(live))) {
@@ -575,14 +596,14 @@ class Supervisor {
       const needed = req.force ? this.t.forcePointMs + MIN_QUIT_MS : MIN_QUIT_MS;
       if (launching && left < needed) {
         // The launch took the time the quit needed (AC-25's minimum, checked again here).
-        this.ending = false;
-        return answer({
+        answer({
           ok: false,
           liveEnded: false,
           error:
             `Live was still starting when the down arrived, and ${Math.max(0, Math.round(left / 1000))} s of the timeout ` +
             `were left, less than the ${needed / 1000} s a quit${req.force ? " with --force" : ""} needs. Run awh live down again.`,
         });
+        return false;
       }
       const previous = this.state;
       this.state = "quitting";
@@ -599,12 +620,12 @@ class Supervisor {
         // Rows 9, 10, 12, 14, 15: leave Live and the host running and resume.
         this.log("warn", `down failed: ${outcome.message}`);
         this.state = previous;
-        this.ending = false;
-        return answer({
+        answer({
           ok: false,
           liveEnded: false,
           error: `${outcome.message} Live and the gateway were left running.`,
         });
+        return false;
       }
       liveEnded = true;
       this.log("info", `Live PID ${live.pid} exited${outcome.forced ? " after SIGTERM" : ""}`);
@@ -623,6 +644,14 @@ class Supervisor {
         this.exitCode?.(this.finish(0));
       },
     );
+    return true;
+  }
+
+  /** Back to supervising after a down that did not end the session. */
+  private resume(): void {
+    this.ending = false;
+    if (this.state === "quitting" || this.state === "stopping") this.state = "connecting";
+    if (!this.polling) void this.pollLoop();
   }
 
   // -------------------------------------------------------------------------
@@ -705,10 +734,16 @@ class Supervisor {
   // Polling
 
   private async pollLoop(): Promise<void> {
-    for (;;) {
-      if (this.state === "stopping") return;
-      if (!(await this.pollOnce())) return;
-      await sleep(this.t.pollMs);
+    this.polling = true;
+    try {
+      for (;;) {
+        if (this.state === "stopping") return;
+        this.pollIteration = this.pollOnce();
+        if (!(await this.pollIteration)) return;
+        await sleep(this.t.pollMs);
+      }
+    } finally {
+      this.polling = false;
     }
   }
 
@@ -737,6 +772,8 @@ class Supervisor {
   /** Step 5 of the lock: re-link it when gone; row 1 when another verified holder owns it. */
   private async keepLock(): Promise<boolean> {
     if (this.state === "stopping") return false;
+    // A down owns the lock and record until it ends or fails.
+    if (this.ending) return true;
     const now = await readLock(this.files);
     if (now === undefined) {
       this.log("warn", `the lock ${this.files.lock} was missing; re-linked it`);
@@ -764,7 +801,7 @@ class Supervisor {
 
   /** AC-6: rewrites the record when it is missing, corrupt or different from the supervisor's. */
   private async keepRecord(): Promise<void> {
-    if (this.state === "stopping") return;
+    if (this.state === "stopping" || this.ending) return;
     const want = `${JSON.stringify(this.record, null, 2)}\n`;
     let have: string | undefined;
     try {
@@ -800,6 +837,8 @@ class Supervisor {
   /** One poll of the state machine; rows are checked in table order, first match wins. */
   private async poll(): Promise<void> {
     if (this.state === "quitting" || this.state === "stopping" || this.state === "start") return;
+    // During a down only a launch still settles (row 16); nothing may start a host.
+    if (this.ending && this.state !== "launching") return;
     const scan = await scanLives(this.record.targetApp);
     this.lastScan = scan;
     for (const other of scan.other) {

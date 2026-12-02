@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { makeLiveRig, type LiveRig } from "./harness.js";
 
 /**
  * The supervisor when its probes are slow or fail: waiting `up` requests
- * still get their AC-16 answer.
+ * still get their AC-16 answer, and a down that fails part way leaves a
+ * supervisor that takes the next down.
  */
 
 const REAL_LSOF = ["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"].find((p) => existsSync(p));
+const REAL_PS = ["/bin/ps", "/usr/bin/ps"].find((p) => existsSync(p));
 
 /**
  * A PATH whose `lsof` sleeps `seconds` before answering when the
@@ -29,6 +31,23 @@ async function slowLsofForSupervisor(rig: LiveRig, seconds: number): Promise<str
   return `${dir}:${rig.env.PATH ?? ""}`;
 }
 
+/**
+ * A PATH whose `ps` sleeps `seconds` when the supervisor calls it while
+ * the file `flag` exists, and is otherwise the rig's own fake `ps`.
+ */
+async function slowPsForSupervisor(rig: LiveRig, flag: string, seconds: number): Promise<string> {
+  if (REAL_PS === undefined) throw new Error("these tests need ps");
+  const dir = join(rig.dir, "slow-ps");
+  await mkdir(dir);
+  const path = join(dir, "ps");
+  await writeFile(
+    path,
+    `#!/bin/sh\nif [ -e "${flag}" ]; then\n  case "$("${REAL_PS}" -o command= -p $PPID)" in\n    *" live supervise "*) sleep ${seconds} ;;\n  esac\nfi\nexec "${join(rig.dir, "bin", "ps")}" "$@"\n`,
+  );
+  await chmod(path, 0o755);
+  return `${dir}:${rig.env.PATH ?? ""}`;
+}
+
 describe("live supervisor with slow probes", { timeout: 40_000 }, () => {
   it("answers a waiting up with its timeout message while every poll fails", async () => {
     const rig = await makeLiveRig();
@@ -38,5 +57,23 @@ describe("live supervisor with slow probes", { timeout: 40_000 }, () => {
     expect(up.status).not.toBe(0);
     expect(up.stderr).toContain("did not attach within 5 s");
     expect(up.stderr).not.toContain("did not answer the up request");
+  });
+
+  it("takes a second down after the first failed on a probe", async () => {
+    const rig = await makeLiveRig();
+    const flag = join(rig.dir, "slow-ps-on");
+    const path = await slowPsForSupervisor(rig, flag, 3);
+    const up = await rig.live("up", [], { env: { PATH: path } });
+    expect(up.stderr).toBe("");
+    expect(up.status).toBe(0);
+    // The down's first look at Live overruns the 1 s probe timeout.
+    await writeFile(flag, "");
+    const failed = await rig.live("down", [], { env: { PATH: path } });
+    expect(failed.status).not.toBe(0);
+    await rm(flag);
+    const second = await rig.live("down", [], { env: { PATH: path } });
+    expect(second.stderr).toBe("");
+    expect(second.status).toBe(0);
+    expect(rig.supervisorPids().filter((pid) => rig.alive(pid))).toEqual([]);
   });
 });
