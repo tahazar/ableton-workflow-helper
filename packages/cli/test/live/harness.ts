@@ -1,7 +1,8 @@
-import { onTestFinished } from "vitest";
+import { inject, onTestFinished } from "vitest";
+import { NODE_LIB } from "./node-copy.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { constants, existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -16,7 +17,7 @@ import {
 } from "node:fs/promises";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { run } from "../../src/index.js";
 import { decodeOscMessage, encodeOscMessage } from "../../src/osc.js";
@@ -35,10 +36,6 @@ const CORE_URL = pathToFileURL(
   fileURLToPath(new URL("../../../core/dist/index.js", import.meta.url)),
 ).href;
 const REAL_PS = ["/bin/ps", "/usr/bin/ps"].find((p) => existsSync(p)) ?? "ps";
-// A node built against a shared libnode (Homebrew's) finds it at
-// @loader_path/../lib, so every linked copy gets a `lib` beside its
-// parent directory pointing at node's own.
-const NODE_LIB = join(dirname(realpathSync(process.execPath)), "..", "lib");
 
 /** Fast timings for every command (design.md, "Tests"): thresholds stay at least five polls. */
 export const TEST_TIMINGS = {
@@ -153,47 +150,11 @@ async function freeUdpPort(): Promise<number> {
 }
 
 // Hard links keep `ps` reporting the linked path, as for a real Live, and
-// cost nothing. They come from a copy of node, never node itself: macOS
-// may resolve a multiply-linked executable's path through any of its
-// links, and a node built against a shared libnode then looks for
-// @loader_path/../lib beside whichever link it picked. Linking the real
-// binary into the temp directory would break every node on the machine
-// while the links exist. Every link of the copy, the copy included, has
-// a `lib` beside its parent directory.
-const NODE_CACHE_PREFIX = `awh-live-node-${process.version}-`;
-const NODE_CACHE = join(tmpdir(), `${NODE_CACHE_PREFIX}${process.pid}`);
-const NODE_COPY = join(NODE_CACHE, "bin", "node");
-
-process.on("exit", () => rmSync(NODE_CACHE, { recursive: true, force: true }));
-
-const pidAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "EPERM";
-  }
-};
-
-// A worker killed mid-run skips its exit handler and leaves its copy.
-function removeStaleCaches(): void {
-  for (const name of readdirSync(tmpdir())) {
-    if (!name.startsWith(NODE_CACHE_PREFIX)) continue;
-    const pid = Number(name.slice(NODE_CACHE_PREFIX.length));
-    if (Number.isInteger(pid) && !pidAlive(pid)) {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    }
-  }
-}
+// cost nothing. They come from the run's node copy (node-copy.ts), never
+// node itself.
+const NODE_COPY = inject("awhLiveNodeCopy");
 
 async function linkNode(dest: string): Promise<void> {
-  if (!existsSync(NODE_COPY)) {
-    removeStaleCaches();
-    await mkdir(join(NODE_CACHE, "bin"), { recursive: true });
-    await linkNodeLib(NODE_CACHE);
-    await copyFile(process.execPath, NODE_COPY, constants.COPYFILE_FICLONE);
-    await chmod(NODE_COPY, 0o755);
-  }
   await link(NODE_COPY, dest);
 }
 
@@ -306,7 +267,7 @@ export async function makeLiveRig(): Promise<LiveRig> {
   }
   const app = await buildApp(dir, "Fake Live");
   const node = process.execPath;
-  // The real node, linked, so `ps` reports one executable from the first
+  // A link of the node copy, so `ps` reports one executable from the first
   // look; AC-29's version test puts its own wrapper first on PATH.
   await linkNodeLib(dir);
   await linkNode(join(bin, "node"));
