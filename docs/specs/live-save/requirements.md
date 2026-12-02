@@ -74,8 +74,9 @@ in AC-S19 once.
   gateway write can change the Set in between. This is an exception to
   lifecycle AC-2, which otherwise restarts the host after any exit; when
   the supervisor restarts it, the AC-2 backoff starts again at 2 s.
-- **Savable.** The Set path is known, the file's parent folder is a
-  Project folder, and the main window names the Set.
+- **Savable.** The Set path is known, the file exists, the file and its
+  folder are writable, the file's parent folder is a Project folder,
+  and the main window names the Set.
 - **Menu press.** Pressing a named item of Live's menu bar through
   System Events, addressed to the process whose `unix id` is the
   session's verified Live PID, never to a process found by name
@@ -89,7 +90,7 @@ in AC-S19 once.
   the press timeout fails before acting and says why, as lifecycle AC-25
   does for `--force`.
 - **Save confirmed.** Either the unchanged check showed the Set as
-  unchanged before any press, or, after a menu press, the Set file
+  unchanged before any press while the file at the Set path exists, or, after a menu press, the Set file
   itself differs from its state just before the press (inode, size,
   mtime or content hash) and gunzips completely to a document whose
   root element is closed. A new `Backup/` entry alone does not count:
@@ -136,10 +137,14 @@ in AC-S19 once.
   to open a Set, the supervisor shall record it in the run record as the
   pending Set path, with the PID and start time of that Live, and clear
   the Set path. The supervisor, not the command, promotes the pending
-  Set path to the Set path when the main window first names it, also
-  after the command has timed out. While a pending Set path is recorded,
-  `awh live save` and `awh live new` act on nothing, exit non-zero, and
-  say that Live has not shown that Set yet. The supervisor clears both
+  Set path to the Set path when the main window, having stopped naming
+  the previous Set, names the pending one, also after the command has
+  timed out. It keeps reading the title every few seconds until then,
+  and stops when the session ends or the pending path is cleared; a
+  denied read clears the pending path and logs why at warn level.
+  While a pending Set path is recorded, `awh live save`, `awh live new`
+  and `awh live down --save` act on nothing, exit non-zero, and say
+  that Live has not shown that Set yet. The supervisor clears both
   paths when their Live is no longer the session's verified Live, and
   when a Live the session did not launch is adopted (lifecycle AC-5,
   AC-8), unless it is that same verified Live. It clears the Set path
@@ -175,7 +180,9 @@ in AC-S19 once.
 - **AC-S8** When the Set path is known but its parent folder is not a
   Project folder, `awh live save` shall press nothing, exit non-zero, and
   say that Live would open a Save As panel that nothing can close
-  unattended.
+  unattended. When the file no longer exists, or the file or its folder
+  is not writable, it does the same and names that cause; how Live
+  reacts to saving there is unmeasured (U11) and may be the same panel.
 - **AC-S9** When the Set is savable, `awh live save` shall, unless the
   unchanged check shows the Set unchanged, press File > Save Live Set.
   It shall exit 0 once the save is confirmed, printing the Set path.
@@ -213,8 +220,10 @@ in AC-S19 once.
      folders, and make the parent a Project folder holding a copy of
      everything in the template's Project folder except `Backup/` and
      every `.als` file, plus the template Set copied to `<dest.als>`;
-  4. after AC-S11a passes, open `<dest.als>` in the running Live, by
-     switching Sets in it or, if the design picks it after U6, by
+  4. after AC-S11a passes, open `<dest.als>` in the running Live (an
+     exception to lifecycle AC-11, which refuses to open a Set in a
+     running Live because of "Save changes?"; AC-S11a rules that out
+     here), by switching Sets in it or, if the design picks it after U6, by
      quitting and relaunching it (that route needs a Live the session
      launched, or `--quit-live`, as lifecycle AC-22 does, and otherwise
      fails in step 1); when no Live is running, bring the session up as
@@ -239,10 +248,13 @@ in AC-S19 once.
     folder, or any of its ancestors up to `/` is a Project folder (the
     manual warns against saving into an existing project, `research.md`
     C16);
+  - when a Live is running, `<dest.als>` has the same file name and
+    its parent folder the same name as the open Set's, since the window
+    title could not tell them apart (AC-S4);
   - the version in the template's `Creator` header (for example
     `Ableton Live 12.4.25b2`) is not exactly the target app's version
     (the first word of its `CFBundleShortVersionString`, for example
-    `12.4.25b2`). A newer Live's file is refused by an older Live
+    `12.4.25b2`; both formats in `research.md`, M9). A newer Live's file is refused by an older Live
     (research, C20), and an older one's may raise a version dialog on
     its first save (U11, U14). So every Live update needs the template
     saved again, and the message says to open the template in the
@@ -284,6 +296,9 @@ in AC-S19 once.
     running, that `awh live up` restarts it for that Live (keeping the
     Set path) so `down --save` can run, and that `awh live down` without
     `--save` follows lifecycle AC-27.
+  - with no supervisor running and a target-app Live running that the
+    run record does not verify, act on nothing, exit non-zero, and say
+    that `awh` cannot save that Live's Set.
 
 ### Permissions
 
@@ -324,8 +339,9 @@ Each of these is an obligation the design states and tests:
 - Menu titles are matched in English. Other UI languages fail as AC-S11
   says.
 - Two Sets with the same file and Project folder names in different
-  places look the same in the window title, so AC-S4 cannot tell them
-  apart; only one opened by a person outside `awh` could cause that.
+  places look the same in the window title. AC-S13 refuses that for a
+  Set `awh` opens; a Set a person opens with the same names as the
+  session's Set is not detected.
 - Samples from outside the Project folder are not collected (Collect
   All and Save is a panel command), so a Set that uses them depends on
   those files staying where they are.
@@ -384,4 +400,6 @@ files offline, Windows, non-English UI languages, and a save state in
   refuses templates from another Live version.
 - Whether a new Set switches inside the running Live or restarts Live
   (research, "Restart per Set"). Switching is faster; a restart avoids
-  U6 and U12. The design picks after those measurements.
+  U12. Both routes, and `down --save`, need U6 to show that a saved Set
+  reads as unchanged: if it does not, the feature as written cannot
+  work and the requirements go back to the owner.

@@ -200,7 +200,8 @@ later feature (offline Set generation).
 - **Restart per Set.** Instead of switching Sets in one Live, end each
   Set with save and quit, then `up --set` the next. Slower (a cold start
   each time) but every Set gets a fresh Live and extension host. Kept as
-  the fallback if U6 or U12 rule out switching.
+  the fallback if U12 rules out switching. It does not help with U6: a
+  saved Set that still reads as changed stops the quit as well.
 
 ## Measured on the Mac
 
@@ -227,6 +228,11 @@ From the live-lifecycle checks on Live 12.4.25b2, macOS 15.5,
 - **M7.** Live's log has no line for a Set save, only a preferences save
   at the same second (C14).
 - **M8.** Neither installed Live has an AppleScript dictionary (C5).
+- **M9.** A Set saved by the beta starts `<Ableton MajorVersion="5"
+  MinorVersion="12.0_12402" SchemaChangeCount="5" Creator="Ableton Live
+  12.4.25b2" …>`, and the beta's `CFBundleShortVersionString` is
+  `12.4.25b2 (2026-11-16_068f0b9fb0)`, so the template check compares
+  the last word of `Creator` with the first word of that string (C21).
 
 ## Unverified
 
@@ -412,6 +418,12 @@ version and date with each result.
   source: file:docs/research/alc-live-library.md
   tier: 1
   quote: Newer-saved files refuse to open in older Lives
+- id: C21
+  claim: The .als Creator header and the app's CFBundleShortVersionString carry the same version token.
+  source: file:docs/specs/live-save/research.md
+  tier: 1
+  quote: so the template check compares the last word of `Creator` with the first word of that string
+  measured: header of a Set saved by Live 12.4.25b2 and the beta's Info.plist, macOS 15.5, 2026-12-01
 - id: C19
   claim: Live keeps Undo and Crash recovery folders in its preferences folder.
   source: file:docs/specs/live-save/research.md
