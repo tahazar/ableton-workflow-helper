@@ -1,6 +1,6 @@
 # Design: Live lifecycle (`awh live up | status | down`)
 
-- Status: draft, 2026-12-01
+- Status: reviewed, 2026-12-01 (five fresh-context reviews; awaiting owner approval)
 - Requirements: `requirements.md` (draft, AC-1 to AC-38)
 - Research: `research.md`
 
@@ -8,6 +8,73 @@ This design says how each criterion holds. The state tables below are the
 precise rule for every combination of supervisor, Live, extension host and
 request. Where `requirements.md` and a table disagree, the table is wrong
 and gets fixed; the criteria stay the contract.
+
+## Context
+
+Today the gateway is started by hand: `extensions-cli run` from
+`packages/extension` with Live already open (`docs/dev-loop.md`). Nothing
+starts Live, nothing notices when Live quits, and the host keeps serving
+the last Set it saw after Live has gone (U2). This feature adds `awh live
+up | status | down` so a script, an agent or an SSH session can run a
+whole session without touching Live's GUI.
+
+## Options
+
+### Option A: a supervisor process owned by `awh`
+
+`up` starts `awh live supervise`, a background process that holds a lock,
+launches and quits Live, runs `extensions-cli` in its own process group,
+and polls Live and the gateway. Commands talk to it over a Unix socket.
+It reuses `readStateFile`, `remotePing`, `createGatewayServer` and the
+gateway's `/ping` (C1 to C5), and adds the `live/` module. It meets the
+criteria that need something watching Live after `up` exits (AC-4, AC-5,
+AC-2's restarts), which U2 shows the extension cannot do itself.
+
+### Option B: a launchd agent
+
+`up` writes a per-user launchd job whose program is `extensions-cli run`
+with `KeepAlive`, and `down` unloads it. launchd restarts the host when it
+exits and survives logouts and SSH disconnects; `status` reads `launchctl
+print`. Live is launched and quit by the commands directly. It adds no
+long-lived `awh` process. But launchd restarts a host on exit only; it
+cannot stop the host when Live quits (AC-4) or start it when Live returns
+(AC-5) without a watcher, which brings back a process of our own. It
+exists only on macOS, so none of it runs on the Linux CI (rule 6), and a
+job file left by a crash keeps restarting a host nobody asked for.
+
+### Option C: stateless commands, no background process
+
+`up` launches Live and starts `extensions-cli` detached, records the PIDs
+and exits; `status` and `down` check the record each time they run. This
+is the smallest change and reuses the most. But nothing runs between
+commands, so a host keeps serving a stale Set after Live quits until the
+next command looks (U2), against AC-4, and nothing restarts the host or
+reattaches after Live comes back (AC-2, AC-5).
+
+## Comparison
+
+| | A: supervisor | B: launchd | C: stateless |
+|---|---|---|---|
+| Work for callers | three commands; state is the supervisor's | three commands; state split between launchd and the record | three commands; each re-derives state |
+| Reuses existing code | record, `/ping`, `remotePing`, fake gateway | same, plus `launchctl` | same |
+| New code | `live/` with a state machine and socket | job files, a Live watcher anyway | process control only |
+| Fits project rules | testable on Linux with fakes (rules 5, 6) | macOS-only paths untestable on CI | yes |
+| Risk | lock and process-group details (reviewed here) | launchd behaviour on job reload; a watcher still needed | stale gateway between commands (U2) |
+| Criteria it cannot meet | none | AC-4, AC-5 without an extra watcher | AC-2, AC-4, AC-5 |
+
+## Decision
+
+Option A. It is the only option that meets AC-2, AC-4 and AC-5 without a
+second mechanism, and everything in it runs under the Linux CI with fakes
+at process boundaries. Its cost is the state machine and the lock, which
+the tables below pin down.
+
+## Rejected options
+
+- B, launchd: needs a watcher of our own for AC-4 and AC-5 anyway, and
+  its macOS-only machinery cannot be tested on CI.
+- C, stateless: leaves the stale-gateway gap U2 measured between
+  commands, so AC-2, AC-4 and AC-5 fail.
 
 ## Shape
 
@@ -507,6 +574,48 @@ The platform is a parameter of the command module, so AC-30 passes
   through.
 - `createGatewayServer` and the fake bridge build the fake Extension Host.
 - `DEFAULT_GATEWAY_PORT` stays the default inside `gatewayPort`.
+
+## Criteria coverage
+
+| Criterion | How the design meets it |
+|---|---|
+| AC-1 | The lock: link-based acquire, content-checked takeover, keep step; supervisor rows 1 and 2 |
+| AC-2 | Extension host Start (flags, log, stop-before-start); rows 30 and 31 with backoff |
+| AC-3 | Accepting the host; row 29 to `blocked`; stopped host and warn log |
+| AC-4 | 500 ms polling; row 19 stops the host; Stop's 2.5 s grace |
+| AC-5 | Row 23 records a Live the supervisor did not launch and starts a host |
+| AC-6 | Supervisor exits only by `down` (rows 1 to 3 note); record rewritten each poll |
+| AC-7 | `up` step 13 and supervisor rows 22, 25; one line per component |
+| AC-8 | `up` step 13 with an adopted Live; start row 5 keeps or sets `launched` |
+| AC-9 | `up` step 9 |
+| AC-10 | `up` step 12; "Answering `up`" waits for attached and the Remote device |
+| AC-11 | `up` step 10; re-checked per request (AC-36) |
+| AC-12 | `up` step 8; row 21; Live scan's other-app test |
+| AC-13 | Start rows 5 and 6 stop recorded hosts; `up` step 11 treats a listener in the recorded group as the session's |
+| AC-14 | `up` step 11 names the holder or "unidentified" |
+| AC-15 | "Answering `up`": failing an `up` changes no state |
+| AC-16 | "Answering `up`": message chosen from the snapshot; no `--force` |
+| AC-17 | `remotePing` absent is reported, not an error, without `--require-remote` |
+| AC-18 | `status` table and its first-match order |
+| AC-19 | `status` exit code |
+| AC-20 | `status` fake-bridge branch, no supervisor |
+| AC-21 | `status --gateway-only` branch |
+| AC-22 | Supervisor rows 17, 8; normal quit by app name with AppleScript timeout |
+| AC-23 | Rows 9, 10 and 14 answer the failure and return to the previous state |
+| AC-24 | `down` rows 9 and 10 |
+| AC-25 | Row 11 at the force point; minimum 15 s timeout; rows 12 and 13 |
+| AC-26 | `--force` help text |
+| AC-27 | `down` rows 11 to 15 under the lock, record's app name, port check |
+| AC-28 | Default target app and `up` step 5 |
+| AC-29 | `up` step 6, plus the Node 24 check |
+| AC-30 | Platform parameter; `up` step 1 and `down` preamble |
+| AC-31 | `gatewayPort` in `@awh/core`; extension's one-line change (U11) |
+| AC-32 | `readStateFile`; corrupt counts as missing; rewritten by the supervisor |
+| AC-34 | The lock's command role; `up` step 4; `down` takes the lock |
+| AC-35 | Session values resolution; requests carry `targetApp` and `port`; record deleted on success |
+| AC-36 | Each `up` re-checks AC-35, AC-11, AC-12 on arrival |
+| AC-37 | `status` answered during requests with `busy`; 5 s unresponsive limit; `down` rows 1 to 5 |
+| AC-38 | `down` rows 8, 10, 12, 14 |
 
 ## Project rules check
 
