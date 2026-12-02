@@ -100,7 +100,13 @@ One new module directory, `packages/cli/src/live/`, one function in
 | `core/src/bridge/port.ts` | `gatewayPort(env)`: `AWH_PORT` or 8720 (AC-31) |
 
 The supervisor runs as `awh live supervise`, a hidden subcommand, so it is
-the same executable as the CLI and needs no separate install.
+the same executable as the CLI and needs no separate install. `up` starts
+it as `<process.execPath> <bin.js> live supervise`, where `bin.js` is
+`new URL("../bin.js", import.meta.url)` from `live/client.ts` once built,
+that is `packages/cli/dist/bin.js`. Tests therefore need `pnpm build`
+first, as the repository's checks already run it before `pnpm test`, and
+the supervisor's code runs in a child process that v8 coverage does not
+count; its logic is covered through the commands' behaviour.
 
 ## State directory
 
@@ -354,9 +360,10 @@ of `DEFAULT_GATEWAY_PORT`. `gatewayPort` lives in `@awh/core` beside
 in the Extension Host's environment; whether the extension's runtime
 exposes it as `process.env` is U11, checked by logging it once in dev
 mode before AC-31's test is written. Until then, a session on a port
-other than 8720 that is not attached when its `up` times out gets a
-message that names U11 as the likely cause, rather than the start-up
-dialog. Tests are unaffected: their fake host binds the port it is given.
+other than 8720 that is not attached when its `up` times out gets the
+start-up-dialog message with a note added that the extension may not
+bind other ports yet (U11). Tests are unaffected: their fake host binds
+the port it is given.
 
 ## Supervisor state machine
 
@@ -436,8 +443,9 @@ Live that appears is still recorded as launched.
 while such an `up` waits. It is answered "failed" with the AC-16 message
 when its own timeout passes, chosen from the snapshot in this order:
 Live `other app`; state `launching` or `noLive` ("Live did not start");
-gateway `blocked` or `held`, with the holder; Remote silent; a port other
-than 8720 (U11); otherwise the start-up-dialog message. Each `up`
+gateway `blocked` or `held`, with the holder; Remote silent; otherwise
+the start-up-dialog message, with the U11 note when the port is not
+8720. Each `up`
 re-applies AC-35, AC-11 and AC-12 when it arrives (AC-36), and in
 `launching` it is refused when its `set` differs from the one being
 opened.
@@ -506,7 +514,8 @@ Exit 0 only when the gateway is `up` (AC-19).
 
 With the global `--json`, `status` prints one object: `{live: {state,
 pid?, app?}, supervisor: {state, pid?}, gateway: {state, bridge?, port},
-remote: {state, version?}}`, using the state names above.
+remote: {state, version?}}`, using the state names above; `bridge` is the
+bridge kind string from `/ping` (`sdk`, `fake`).
 
 ### `awh live down`
 
