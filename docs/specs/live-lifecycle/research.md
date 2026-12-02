@@ -205,9 +205,9 @@ resolves each one; its "Changes since the first draft" says how.
 ```citations
 - id: C1
   claim: awh ping calls the gateway's /ping and reads the bridge kind and name.
-  source: file:packages/cli/src/index.ts
+  source: file:packages/cli/src/gateway-client.ts
   tier: 1
-  quote: const body = (await callGateway(opts, "/ping")) as {
+  quote: const url = `http://127.0.0.1:${port}/ping`;
 - id: C2
   claim: remotePing sends /awh/ping to the AWH Remote device.
   source: file:packages/cli/src/remote.ts
