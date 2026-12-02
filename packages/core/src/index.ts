@@ -34,6 +34,7 @@ export {
   type GatewayOptions,
   type GatewayServer,
 } from "./bridge/server.js";
+export { gatewayPort } from "./bridge/port.js";
 export { FakeLiveBridge } from "./fake/fakeLiveBridge.js";
 export {
   midiToPitch,
