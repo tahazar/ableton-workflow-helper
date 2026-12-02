@@ -42,9 +42,13 @@ export function asRecord(value: unknown): RunRecord | undefined {
     typeof value.extensionDir === "string" &&
     "supervisor" in value &&
     isProc(value.supervisor) &&
-    (!("live" in value) || isProc(value.live)) &&
+    (!("live" in value) ||
+      (isProc(value.live) &&
+        "launched" in value.live &&
+        typeof value.live.launched === "boolean")) &&
     (!("cli" in value) || isProc(value.cli)) &&
-    (!("host" in value) || isProc(value.host));
+    (!("host" in value) ||
+      (isProc(value.host) && "forLive" in value.host && isProc(value.host.forLive)));
   return ok ? (value as RunRecord) : undefined;
 }
 

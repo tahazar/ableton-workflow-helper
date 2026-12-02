@@ -31,7 +31,7 @@ const app = flag("--live");
 log("cli-start", { args, cwd: process.cwd(), port: process.env.AWH_PORT ?? null });
 
 const liveRunning = () => {
-  const out = childProcess.execFileSync(process.env.AWH_REAL_PS, ["-axo", "comm="], {
+  const out = childProcess.execFileSync(path.join(dir, "bin", "ps"), ["-axo", "comm="], {
     encoding: "utf8",
   });
   return out.split("\n").some((line) => line.trim() === `${app}/Contents/MacOS/Live`);

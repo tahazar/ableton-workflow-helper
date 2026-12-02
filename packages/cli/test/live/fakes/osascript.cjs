@@ -27,7 +27,7 @@ fs.appendFileSync(
 
 const exe = `${dir}/${name}.app/Contents/MacOS/Live`;
 const livePid = () => {
-  const out = childProcess.execFileSync(process.env.AWH_REAL_PS, ["-axo", "pid=,comm="], {
+  const out = childProcess.execFileSync(path.join(dir, "bin", "ps"), ["-axo", "pid=,comm="], {
     encoding: "utf8",
   });
   const line = out.split("\n").find((l) => l.trim().endsWith(exe));

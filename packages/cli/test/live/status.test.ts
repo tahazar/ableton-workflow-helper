@@ -18,12 +18,20 @@ interface StatusJson {
   remote: { state: string; version?: string };
 }
 
+const hasState = (v: unknown): boolean =>
+  typeof v === "object" && v !== null && "state" in v && typeof v.state === "string";
+
 const isStatusJson = (v: unknown): v is StatusJson =>
   typeof v === "object" &&
   v !== null &&
-  ["live", "supervisor", "gateway", "remote"].every(
-    (k) => k in v && typeof (v as Record<string, unknown>)[k] === "object",
-  );
+  "live" in v &&
+  hasState(v.live) &&
+  "supervisor" in v &&
+  hasState(v.supervisor) &&
+  "gateway" in v &&
+  hasState(v.gateway) &&
+  "remote" in v &&
+  hasState(v.remote);
 
 async function statusJson(rig: LiveRig): Promise<{ status: number | null; body: StatusJson }> {
   const result = await rig.live("status", [], { global: ["--json"] });
@@ -44,6 +52,14 @@ describe("awh live status", { timeout: 30_000 }, () => {
     expect(body.gateway.state).toBe("up");
     expect(body.gateway.bridge).toBe("sdk");
     expect(body.remote.state).toBe("absent");
+  });
+
+  it("[live-lifecycle AC-35] without flags, uses the session's port, so another shell with a different AWH_PORT sees the session", async () => {
+    const rig = await makeLiveRig();
+    expect((await rig.live("up")).status).toBe(0);
+    const result = await rig.live("status", [], { env: { AWH_PORT: String(rig.port + 1) } });
+    expect(result.status).toBe(0);
+    expect(componentLine(result.stdout, "Gateway")).toMatch(/^Gateway\s+up\b/);
   });
 
   it("[live-lifecycle AC-18] reports a Remote device that answers as up, with its version", async () => {
@@ -117,9 +133,9 @@ describe("awh live status", { timeout: 30_000 }, () => {
     try {
       const result = await rig.live("status");
       expect(result.status).toBe(0);
-      expect(componentLine(result.stdout, "Gateway")).toMatch(/up \(fake\)/);
-      expect(componentLine(result.stdout, "Live")).toMatch(/not checked/);
-      expect(componentLine(result.stdout, "Supervisor")).toMatch(/not checked/);
+      expect(componentLine(result.stdout, "Gateway")).toMatch(/^Gateway\s+up \(fake\)/);
+      expect(componentLine(result.stdout, "Live")).toMatch(/^Live\s+not checked\b/);
+      expect(componentLine(result.stdout, "Supervisor")).toMatch(/^Supervisor\s+not checked\b/);
     } finally {
       await server.stop();
     }
@@ -132,7 +148,7 @@ describe("awh live status", { timeout: 30_000 }, () => {
     try {
       const result = await rig.live("status", [], { platform: "linux" });
       expect(result.status).toBe(0);
-      expect(componentLine(result.stdout, "Gateway")).toMatch(/up \(fake\)/);
+      expect(componentLine(result.stdout, "Gateway")).toMatch(/^Gateway\s+up \(fake\)/);
     } finally {
       await server.stop();
     }
@@ -143,8 +159,8 @@ describe("awh live status", { timeout: 30_000 }, () => {
     await rig.occupyPort(true);
     const result = await rig.live("status", ["--gateway-only"]);
     expect(result.status).toBe(0);
-    expect(componentLine(result.stdout, "Gateway")).toMatch(/\banswers\b/);
-    expect(componentLine(result.stdout, "Live")).toMatch(/not checked/);
+    expect(componentLine(result.stdout, "Gateway")).toMatch(/^Gateway\s+answers\b/);
+    expect(componentLine(result.stdout, "Live")).toMatch(/^Live\s+not checked\b/);
     expect(result.stdout).toMatch(/does not prove/i);
   });
 
@@ -152,7 +168,7 @@ describe("awh live status", { timeout: 30_000 }, () => {
     const rig = await makeLiveRig();
     const result = await rig.live("status", ["--gateway-only"]);
     expect(result.status).not.toBe(0);
-    expect(componentLine(result.stdout, "Gateway")).toMatch(/\bdown\b/);
+    expect(componentLine(result.stdout, "Gateway")).toMatch(/^Gateway\s+down\b/);
   });
 
   it("[live-lifecycle AC-37] reports busy while a down waits on Live, and down --end-supervisor refuses it", async () => {

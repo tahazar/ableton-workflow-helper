@@ -1,7 +1,7 @@
 import { onTestFinished } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -111,7 +111,10 @@ export interface LiveRig {
   /** Builds another fake Live app, e.g. a stable Suite beside the beta. */
   makeApp(name: string): Promise<string>;
   /** A TCP listener on the gateway port that is not an Extension Host. */
-  occupyPort(answerPing: boolean): Promise<{ pid: number; stop(): void }>;
+  /** `marker` is on its command line, for tests that look for it in a message. */
+  occupyPort(answerPing: boolean): Promise<{ pid: number; marker: string; stop(): void }>;
+  /** Supervisors started for this rig, found by their AWH_LIVE_STATE_DIR. */
+  supervisorPids(): number[];
   /** A fake AWH Remote device that answers /awh/ping with `version`. */
   startRemote(version: string): Promise<void>;
   readRecord(): Promise<unknown>;
@@ -148,14 +151,23 @@ async function freeUdpPort(): Promise<number> {
 }
 
 // Hard links keep `ps` reporting the linked path, as for a real Live, and
-// cost nothing on one filesystem.
+// cost nothing on one filesystem. Links come from one copy of node in the
+// temp directory, made once per test run, so a temp directory on another
+// filesystem costs one copy, not several per test.
+const NODE_COPY = join(tmpdir(), `awh-live-node-${process.version}-${process.pid}`);
+
+process.on("exit", () => rmSync(NODE_COPY, { force: true }));
+
 async function linkNode(dest: string): Promise<void> {
-  try {
-    await link(process.execPath, dest);
-  } catch {
-    await copyFile(process.execPath, dest);
-    await chmod(dest, 0o755);
+  if (!existsSync(NODE_COPY)) {
+    try {
+      await link(process.execPath, NODE_COPY);
+    } catch {
+      await copyFile(process.execPath, NODE_COPY);
+      await chmod(NODE_COPY, 0o755);
+    }
   }
+  await link(NODE_COPY, dest);
 }
 
 async function linkNodeLib(parentOfBinDir: string): Promise<void> {
@@ -176,14 +188,6 @@ async function buildApp(dir: string, name: string): Promise<string> {
 async function writeExecutable(path: string, body: string): Promise<void> {
   await writeFile(path, body);
   await chmod(path, 0o755);
-}
-
-function psLines(args: string[]): string[] {
-  try {
-    return execFileSync(REAL_PS, args, { encoding: "utf8" }).split("\n");
-  } catch {
-    return [];
-  }
 }
 
 /** The environment of a process as `NAME=value` strings, for cleanup. */
@@ -303,6 +307,25 @@ export async function makeLiveRig(): Promise<LiveRig> {
   const children: ChildProcess[] = [];
   const closers: (() => void)[] = [];
 
+  // Through the rig's `ps`: on Linux it lists processes without a terminal
+  // and full paths, which the real procps `ps -axo` does not.
+  const psLines = (args: string[]): string[] => {
+    try {
+      return execFileSync(join(bin, "ps"), args, {
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+      }).split("\n");
+    } catch {
+      return [];
+    }
+  };
+  const pidOf = (l: string) => Number(l.trim().split(/\s+/)[0]);
+  const supervisorPids = (): number[] =>
+    psLines(["-axo", "pid=,command="])
+      .filter((l) => l.includes("live supervise"))
+      .map(pidOf)
+      .filter((pid) => environmentOf(pid).includes(`AWH_LIVE_STATE_DIR=${stateDir}`));
+
   const alive = (pid: number): boolean => {
     try {
       process.kill(pid, 0);
@@ -350,7 +373,8 @@ export async function makeLiveRig(): Promise<LiveRig> {
           ...args,
         ],
         { ...env, ...opts.env },
-        opts.platform ?? process.platform,
+        // The commands under test target macOS; only AC-30's tests pass another platform.
+        opts.platform ?? "darwin",
       ),
     events: async () => {
       try {
@@ -386,7 +410,8 @@ export async function makeLiveRig(): Promise<LiveRig> {
       // The child prints "listening" only once it holds the port itself,
       // so a fake host that bound first cannot pass for it.
       const script = `${server}.on("error",e=>{console.error(e.message);process.exit(1)}).listen(${port},"127.0.0.1",()=>console.log("listening"));setInterval(()=>{},1<<30)`;
-      const child = spawn(process.execPath, ["-e", script, dir], {
+      const marker = `awh-port-holder-${Math.random().toString(36).slice(2)}`;
+      const child = spawn(process.execPath, ["-e", script, dir, marker], {
         stdio: ["ignore", "pipe", "pipe"],
       });
       children.push(child);
@@ -398,7 +423,7 @@ export async function makeLiveRig(): Promise<LiveRig> {
           reject(new Error(`the port holder exited (${code}) before listening`)),
         );
       });
-      return { pid: child.pid ?? -1, stop: () => child.kill("SIGKILL") };
+      return { pid: child.pid ?? -1, marker, stop: () => child.kill("SIGKILL") };
     },
     startRemote: async (version) => {
       const socket = createSocket("udp4");
@@ -413,33 +438,61 @@ export async function makeLiveRig(): Promise<LiveRig> {
     readRecord: () => readJson(join(stateDir, "session.json")),
     waitFor: async (what, probe, ms = 8000) => {
       const deadline = Date.now() + ms;
+      const late = Symbol("late");
       for (;;) {
-        const value = await probe();
-        if (value !== undefined) return value;
-        if (Date.now() > deadline) throw new Error(`timed out after ${ms} ms waiting for ${what}`);
+        // A probe that hangs must not outlast the deadline.
+        const value = await Promise.race([
+          probe(),
+          new Promise<typeof late>((r) =>
+            setTimeout(() => r(late), Math.max(0, deadline - Date.now())),
+          ),
+        ]);
+        if (value !== late && value !== undefined) return value;
+        if (Date.now() >= deadline) throw new Error(`timed out after ${ms} ms waiting for ${what}`);
         await new Promise((r) => setTimeout(r, 50));
       }
     },
     alive,
+    supervisorPids,
+    // The protocol is one JSON object per line each way and says nothing of
+    // closing, so a request is answered by its first `status` or `result`
+    // line, within 10 s.
     request: (body) =>
       new Promise((resolve, reject) => {
         const socket = connect(join(stateDir, "supervisor.sock"));
+        const replies: Record<string, unknown>[] = [];
         let buffer = "";
+        const timer = setTimeout(() => {
+          socket.destroy();
+          reject(new Error(`no reply to ${JSON.stringify(body)} within 10 s`));
+        }, 10_000);
         socket.setEncoding("utf8");
         socket.on("connect", () => socket.write(`${JSON.stringify(body)}\n`));
-        socket.on("data", (chunk: string) => (buffer += chunk));
-        socket.on("end", () => {
-          const replies = buffer
-            .split("\n")
-            .filter(Boolean)
-            .map((l) => JSON.parse(l) as unknown);
-          const objects = replies.filter(
-            (r): r is Record<string, unknown> => typeof r === "object" && r !== null,
-          );
-          if (objects.length === replies.length) resolve(objects);
-          else reject(new Error(`a reply that is not a JSON object: ${buffer}`));
+        socket.on("data", (chunk: string) => {
+          buffer += chunk;
+          let newline = buffer.indexOf("\n");
+          while (newline >= 0) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            const reply: unknown = JSON.parse(line);
+            if (typeof reply !== "object" || reply === null) {
+              reject(new Error(`a reply that is not a JSON object: ${line}`));
+              return;
+            }
+            replies.push(Object.fromEntries(Object.entries(reply)));
+            if ("status" in reply || "result" in reply) {
+              clearTimeout(timer);
+              socket.end();
+              resolve(replies);
+              return;
+            }
+            newline = buffer.indexOf("\n");
+          }
         });
-        socket.on("error", reject);
+        socket.on("error", (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
       }),
     ping: async () => {
       try {
@@ -469,13 +522,10 @@ export async function makeLiveRig(): Promise<LiveRig> {
     // their command line, and supervisors carry its state directory in
     // their environment, including one that lost the lock and is not
     // recorded anywhere.
-    const lines = psLines(["-axo", "pid=,command="]);
-    const pidOf = (l: string) => Number(l.trim().split(/\s+/)[0]);
-    const supervisors = lines
-      .filter((l) => l.includes("live supervise"))
-      .map(pidOf)
-      .filter((pid) => environmentOf(pid).includes(`AWH_LIVE_STATE_DIR=${stateDir}`));
-    const fakes = lines.filter((l) => l.includes(dir)).map(pidOf);
+    const supervisors = supervisorPids();
+    const fakes = psLines(["-axo", "pid=,command="])
+      .filter((l) => l.includes(dir))
+      .map(pidOf);
     const pids = new Set<number>([
       ...supervisors,
       ...fakes,
@@ -519,5 +569,10 @@ export async function oldNodeOnPath(rig: LiveRig, version: string): Promise<stri
 
 /** The line of command output about one component, e.g. `componentLine(out, "Live")`. */
 export function componentLine(output: string, component: string): string {
-  return output.split("\n").find((l) => l.trimStart().startsWith(component)) ?? "";
+  return (
+    output
+      .split("\n")
+      .map((l) => l.trimStart())
+      .find((l) => l.startsWith(component)) ?? ""
+  );
 }

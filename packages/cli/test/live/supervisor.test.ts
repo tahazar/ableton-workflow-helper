@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { TEST_TIMINGS, componentLine, makeLiveRig, type LiveRig } from "./harness.js";
+import { componentLine, makeLiveRig, type LiveRig } from "./harness.js";
 import { asRecord } from "./record.js";
 
 /**
@@ -23,18 +23,21 @@ async function attached(rig: LiveRig): Promise<void> {
 }
 
 describe("live supervisor", { timeout: 30_000 }, () => {
-  it("[live-lifecycle AC-2] restarts extensions-cli after it exits while Live runs, logging the restart at warn level", async () => {
+  it("[live-lifecycle AC-2] after extensions-cli exits, stops the host it left, starts a new one, and logs the restart at warn level", async () => {
     const rig = await makeLiveRig();
     await attached(rig);
     const rec = await record(rig);
-    if (!rec?.cli) throw new Error("no recorded extensions-cli");
+    if (!rec?.cli || !rec.host) throw new Error("no recorded extensions-cli and host");
+    const oldHost = rec.host.pid;
     process.kill(rec.cli.pid, "SIGKILL");
-    await rig.waitFor("a second extensions-cli", async () =>
-      (await starts(rig)).length >= 2 ? true : undefined,
-    );
-    await rig.waitFor("the gateway to answer again", async () =>
-      (await rig.ping())?.bridge?.kind === "sdk" ? true : undefined,
-    );
+    const fresh = await rig.waitFor("a new recorded host that answers", async () => {
+      const now = await record(rig);
+      return now?.host && now.host.pid !== oldHost && (await rig.ping())?.bridge?.kind === "sdk"
+        ? now.host.pid
+        : undefined;
+    });
+    expect(rig.alive(oldHost)).toBe(false);
+    expect(rig.alive(fresh)).toBe(true);
     const lines = (await log(rig)).split("\n");
     expect(lines.some((l) => /warn/i.test(l) && /extensions-cli/.test(l))).toBe(true);
     expect(lines.some((l) => l.includes("Connected to Live"))).toBe(true);
@@ -43,38 +46,42 @@ describe("live supervisor", { timeout: 30_000 }, () => {
   it("[live-lifecycle AC-2] does not start extensions-cli before Live runs, and doubles the wait between failed attempts up to the cap", async () => {
     const rig = await makeLiveRig();
     await rig.setBehaviour({ connect: "never", connectMs: 20 });
-    expect((await rig.live("up", ["--timeout", "6"])).status).not.toBe(0);
-    const events = await rig.events();
-    const liveAt = events.find((e) => e.event === "live-start")?.at ?? Infinity;
+    expect((await rig.live("up", ["--timeout", "8"])).status).not.toBe(0);
+    const liveAt = (await rig.events()).find((e) => e.event === "live-start")?.at ?? Infinity;
     const at = await starts(rig);
     expect(at[0]).toBeGreaterThanOrEqual(liveAt);
     const gaps = at.slice(1).map((t, i) => t - (at[i] ?? t));
-    // 200, 400, 800, then the 1000 ms cap; each gap also holds the 20 ms
-    // connect time and process start-up.
-    expect(gaps.length).toBeGreaterThanOrEqual(4);
-    expect(gaps[1] ?? 0).toBeGreaterThanOrEqual(1.5 * (gaps[0] ?? 0));
-    expect(gaps[2] ?? 0).toBeGreaterThanOrEqual(1.5 * (gaps[1] ?? 0));
-    for (const gap of gaps.slice(4)) {
-      expect(gap).toBeGreaterThanOrEqual(TEST_TIMINGS.backoffMaxMs);
-      expect(gap).toBeLessThan(TEST_TIMINGS.backoffMaxMs * 2);
-    }
+    // Waits of 200, 400, 800 ms, then the 1000 ms cap. Each gap also holds
+    // a fixed overhead (the connect time, process start-up, a poll), so the
+    // test compares differences between gaps, which cancel it.
+    const waits = [200, 400, 800, 1000, 1000];
+    expect(gaps.length).toBeGreaterThanOrEqual(waits.length);
+    waits.forEach((wait, i) => expect(gaps[i] ?? 0).toBeGreaterThanOrEqual(wait * 0.9));
+    expect((gaps[1] ?? 0) - (gaps[0] ?? 0)).toBeGreaterThanOrEqual(150);
+    expect((gaps[2] ?? 0) - (gaps[1] ?? 0)).toBeGreaterThanOrEqual(300);
+    expect(Math.abs((gaps[4] ?? 0) - (gaps[3] ?? 0))).toBeLessThan(400);
   });
 
-  it("[live-lifecycle AC-2] resets the wait to its start after the gateway has attached", async () => {
+  it("[live-lifecycle AC-2] resets the wait to its start once the gateway has attached", async () => {
     const rig = await makeLiveRig();
-    await attached(rig);
-    for (let i = 0; i < 2; i++) {
-      const rec = await record(rig);
-      if (!rec?.cli) throw new Error("no recorded extensions-cli");
-      const before = (await starts(rig)).length;
-      const killedAt = Date.now();
-      process.kill(rec.cli.pid, "SIGKILL");
-      await rig.waitFor("a restart", async () =>
-        (await starts(rig)).length > before ? true : undefined,
-      );
-      expect(((await starts(rig)).at(-1) ?? 0) - killedAt).toBeLessThan(TEST_TIMINGS.backoffMs * 3);
-      await rig.waitFor("attached again", async () => ((await rig.ping()) ? true : undefined));
-    }
+    // Fail long enough for the wait to reach its 1000 ms cap, then connect.
+    await rig.setBehaviour({ connect: "never", connectMs: 20 });
+    const up = rig.live("up", ["--timeout", "15"]);
+    await rig.waitFor("the wait to reach its cap", async () =>
+      (await starts(rig)).length >= 5 ? true : undefined,
+    );
+    await rig.setBehaviour({ connectMs: 20 });
+    expect((await up).status).toBe(0);
+    const rec = await record(rig);
+    if (!rec?.cli) throw new Error("no recorded extensions-cli");
+    const before = (await starts(rig)).length;
+    const killedAt = Date.now();
+    process.kill(rec.cli.pid, "SIGKILL");
+    await rig.waitFor("a restart", async () =>
+      (await starts(rig)).length > before ? true : undefined,
+    );
+    // A reset wait is 200 ms; one left at the cap would be 1000 ms.
+    expect(((await starts(rig)).at(-1) ?? 0) - killedAt).toBeLessThan(700);
   });
 
   it("[live-lifecycle AC-3] stops its host and logs the holder's command line when another process holds the port", async () => {
@@ -87,10 +94,14 @@ describe("live supervisor", { timeout: 30_000 }, () => {
     const holder = await rig.occupyPort(true);
     await rig.openGate();
     await up;
-    await rig.waitFor("the log to name the holder", async () => {
-      const text = await log(rig);
-      return text.includes(String(holder.pid)) && text.includes(rig.dir) ? true : undefined;
-    });
+    const pidWord = new RegExp(`\\b${holder.pid}\\b`);
+    await rig.waitFor("a warn line naming the holder and its command line", async () =>
+      (await log(rig))
+        .split("\n")
+        .some((l) => /warn/i.test(l) && pidWord.test(l) && l.includes(holder.marker))
+        ? true
+        : undefined,
+    );
     const hosts = (await rig.events()).filter((e) => e.event === "host-start");
     expect(hosts.length).toBeGreaterThan(0);
     await rig.waitFor("its own hosts to be stopped", async () =>
@@ -173,6 +184,6 @@ describe("live supervisor", { timeout: 30_000 }, () => {
     const result = await rig.live("status");
     expect(result.stderr).toMatch(/warning/i);
     expect(result.stderr).toContain(file);
-    expect(componentLine(result.stdout, "Supervisor")).toMatch(/\bdown\b/);
+    expect(componentLine(result.stdout, "Supervisor")).toMatch(/^Supervisor\s+down\b/);
   });
 });

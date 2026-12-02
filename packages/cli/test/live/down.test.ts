@@ -43,7 +43,9 @@ describe("awh live down", { timeout: 30_000 }, () => {
     expect(osa?.name).toBe("Fake Live");
     expect(Number(osa?.seconds)).toBeLessThan(60);
     expect(rig.alive(rec.host.pid)).toBe(false);
-    expect(rig.alive(rec.supervisor.pid)).toBe(false);
+    await rig.waitFor("the supervisor to exit", async () =>
+      rig.alive(rec.supervisor.pid) ? undefined : true,
+    );
     expect(await rig.ping()).toBeUndefined();
   });
 
@@ -106,7 +108,9 @@ describe("awh live down", { timeout: 30_000 }, () => {
     await rig.waitFor("the host to stop", async () => (rig.alive(rec.host.pid) ? undefined : true));
     const result = await rig.live("down");
     expect(result.status).toBe(0);
-    expect(rig.alive(rec.supervisor.pid)).toBe(false);
+    await rig.waitFor("the supervisor to exit", async () =>
+      rig.alive(rec.supervisor.pid) ? undefined : true,
+    );
     expect(await has(rig, "osascript")).toBe(false);
   });
 
@@ -116,11 +120,15 @@ describe("awh live down", { timeout: 30_000 }, () => {
     await rig.setBehaviour({ quit: "dialog" });
     const result = await rig.live("down", ["--force", "--timeout", "15"]);
     expect(result.status).toBe(0);
-    const asked = await eventAt(rig, "osascript");
+    const osa = (await rig.events()).find((e) => e.event === "osascript");
     const ended = await eventAt(rig, "live-terminated");
-    if (asked === undefined || ended === undefined)
+    if (osa === undefined || ended === undefined)
       throw new Error("no quit request, or Live not ended");
-    expect(ended - asked).toBeGreaterThanOrEqual(TEST_TIMINGS.forcePointMs);
+    // Ended at the force point, not before and not at the AppleScript timeout.
+    expect(ended - osa.at).toBeGreaterThanOrEqual(TEST_TIMINGS.forcePointMs);
+    expect(ended - osa.at).toBeLessThan(TEST_TIMINGS.forcePointMs + 1500);
+    // The quit request was still pending at the force point.
+    expect(Number(osa.seconds) * 1000).toBeGreaterThan(TEST_TIMINGS.forcePointMs);
     expect(rig.alive(rec.live.pid)).toBe(false);
   });
 
@@ -183,6 +191,26 @@ describe("awh live down", { timeout: 30_000 }, () => {
     expect(rig.alive(rec.host.pid)).toBe(false);
   });
 
+  it.each([
+    ["times out on a dialog", { quit: "dialog" as const }, /dialog/i, /cancel/i],
+    ["is cancelled", { quit: "cancel" as const }, /cancel/i, /dialog/i],
+  ])(
+    "[live-lifecycle AC-27] with no supervisor, when the quit %s, leaves Live running but still stops the host",
+    async (_case, behaviour, says, notSays) => {
+      const rig = await makeLiveRig();
+      const rec = await launched(rig);
+      process.kill(rec.supervisor.pid, "SIGKILL");
+      await rig.setBehaviour(behaviour);
+      const result = await rig.live("down", ["--timeout", "5"]);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(says);
+      expect(result.stderr).not.toMatch(notSays);
+      expect(await has(rig, "osascript")).toBe(true);
+      expect(rig.alive(rec.live.pid)).toBe(true);
+      expect(rig.alive(rec.host.pid)).toBe(false);
+    },
+  );
+
   it("[live-lifecycle AC-27] with no supervisor and no record, stops nothing and names the process holding the port", async () => {
     const rig = await makeLiveRig();
     const holder = await rig.occupyPort(false);
@@ -192,13 +220,14 @@ describe("awh live down", { timeout: 30_000 }, () => {
     expect(rig.alive(holder.pid)).toBe(true);
   });
 
-  it("[live-lifecycle AC-27] never acts on a Live found by name alone", async () => {
+  it("[live-lifecycle AC-27] [live-lifecycle AC-38] never acts on a Live found by name alone, and says it is not verified", async () => {
     const rig = await makeLiveRig();
     const pid = await rig.startLive();
     const result = await rig.live("down", ["--quit-live"]);
     expect(rig.alive(pid)).toBe(true);
     expect(await has(rig, "osascript")).toBe(false);
     expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/not verified/i);
   });
 
   it("[live-lifecycle AC-27] never signals a recorded Live or host whose PID now belongs to another process", async () => {

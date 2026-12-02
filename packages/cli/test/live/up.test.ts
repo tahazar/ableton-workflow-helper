@@ -34,10 +34,10 @@ describe("awh live up", { timeout: 30_000 }, () => {
     await writeFile(set, "");
     const result = await rig.live("up", ["--set", set]);
     expect(result.status).toBe(0);
-    expect(componentLine(result.stdout, "Live")).toMatch(/\bup\b/);
-    expect(componentLine(result.stdout, "Supervisor")).toMatch(/\bup\b/);
-    expect(componentLine(result.stdout, "Gateway")).toMatch(/\bup\b/);
-    expect(componentLine(result.stdout, "AWH Remote")).toMatch(/\babsent\b/);
+    expect(componentLine(result.stdout, "Live")).toMatch(/^Live\s+up\b/);
+    expect(componentLine(result.stdout, "Supervisor")).toMatch(/^Supervisor\s+up\b/);
+    expect(componentLine(result.stdout, "Gateway")).toMatch(/^Gateway\s+up\b/);
+    expect(componentLine(result.stdout, "AWH Remote")).toMatch(/^AWH\sRemote\s+absent\b/);
     const starts = (await rig.events()).filter((e) => e.event === "live-start");
     expect(starts).toHaveLength(1);
     expect(starts[0]?.set).toBe(set);
@@ -61,17 +61,17 @@ describe("awh live up", { timeout: 30_000 }, () => {
     const before = await count(rig, "cli-start");
     const again = await rig.live("up");
     expect(again.status).toBe(0);
-    expect(componentLine(again.stdout, "Gateway")).toMatch(/\bup\b/);
+    expect(componentLine(again.stdout, "Gateway")).toMatch(/^Gateway\s+up\b/);
     expect(await count(rig, "cli-start")).toBe(before);
     expect(await count(rig, "live-start")).toBe(1);
   });
 
-  it("[live-lifecycle AC-9] with --require-remote, reports a Remote device that answers, with its version", async () => {
+  it("[live-lifecycle AC-7] [live-lifecycle AC-10] with --require-remote, waits for a Remote device that answers and reports its version", async () => {
     const rig = await makeLiveRig();
     await rig.startRemote("3.1");
     const result = await rig.live("up", ["--require-remote"]);
     expect(result.status).toBe(0);
-    expect(componentLine(result.stdout, "AWH Remote")).toMatch(/\bup\b.*3\.1/);
+    expect(componentLine(result.stdout, "AWH Remote")).toMatch(/^AWH\sRemote\s+up\b.*\b3\.1\b/);
   });
 
   it("[live-lifecycle AC-10] waits for a running session to attach rather than starting another", async () => {
@@ -165,8 +165,8 @@ describe("awh live up", { timeout: 30_000 }, () => {
     const holder = await rig.occupyPort(false);
     const result = await rig.live("up");
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain(String(holder.pid));
-    expect(result.stderr).toContain(rig.dir);
+    expect(result.stderr).toMatch(new RegExp(`\\b${holder.pid}\\b`));
+    expect(result.stderr).toContain(holder.marker);
     expect(rig.alive(holder.pid)).toBe(true);
     expect(await count(rig, "cli-start")).toBe(0);
   });
@@ -209,8 +209,12 @@ describe("awh live up", { timeout: 30_000 }, () => {
     await rig.openGate();
     const result = await up;
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain(String(holder.pid));
+    expect(result.stderr).toMatch(new RegExp(`\\b${holder.pid}\\b`));
+    expect(result.stderr).toContain(holder.marker);
     expect(result.stderr).not.toMatch(/dialog/i);
+    expect(result.stderr).toContain("awh live status");
+    expect(result.stderr).toContain("awh live down");
+    expect(result.stderr).not.toContain("--force");
   });
 
   it("[live-lifecycle AC-15] [live-lifecycle AC-16] with --require-remote, a silent Remote device fails up and is named", async () => {
@@ -218,7 +222,10 @@ describe("awh live up", { timeout: 30_000 }, () => {
     const result = await rig.live("up", ["--require-remote", "--timeout", "5"]);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/AWH Remote/);
+    expect(result.stderr).toMatch(/device/i);
     expect(result.stderr).not.toMatch(/dialog/i);
+    expect(result.stderr).toContain("awh live status");
+    expect(result.stderr).not.toContain("--force");
     expect((await rig.ping())?.bridge?.kind).toBe("sdk");
   });
 
@@ -226,7 +233,7 @@ describe("awh live up", { timeout: 30_000 }, () => {
     const rig = await makeLiveRig();
     const result = await rig.live("up");
     expect(result.status).toBe(0);
-    expect(componentLine(result.stdout, "AWH Remote")).toMatch(/\babsent\b/);
+    expect(componentLine(result.stdout, "AWH Remote")).toMatch(/^AWH\sRemote\s+absent\b/);
   });
 
   it("[live-lifecycle AC-1] two up calls at once leave one supervisor and one extension host", async () => {
@@ -234,6 +241,9 @@ describe("awh live up", { timeout: 30_000 }, () => {
     const [a, b] = await Promise.all([rig.live("up"), rig.live("up")]);
     expect(a.status).toBe(0);
     expect(b.status).toBe(0);
+    await rig.waitFor("the losing supervisor to exit", async () =>
+      rig.supervisorPids().length === 1 ? true : undefined,
+    );
     expect(await count(rig, "cli-start")).toBe(1);
     expect(await count(rig, "live-start")).toBe(1);
   });
@@ -303,6 +313,35 @@ describe("awh live up", { timeout: 30_000 }, () => {
     expect(await count(rig, "cli-start")).toBe(1);
   });
 
+  it("[live-lifecycle AC-35] an explicit --live that differs from the session's fails naming both", async () => {
+    const rig = await makeLiveRig();
+    await upAttached(rig);
+    const other = await rig.makeApp("Other Live");
+    const result = await rig.live("up", ["--live", other]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(other);
+    expect(result.stderr).toContain(rig.app);
+  });
+
+  it("[live-lifecycle AC-36] the supervisor re-checks for another app's Live on each request", async () => {
+    const rig = await makeLiveRig();
+    await upAttached(rig);
+    const other = await rig.makeApp("Other Live");
+    await rig.startLive(other);
+    const result = lastResult(
+      await rig.request({
+        op: "up",
+        targetApp: rig.app,
+        port: rig.port,
+        requireRemote: false,
+        remotePort: rig.remotePort,
+        timeoutMs: 2000,
+      }),
+    );
+    expect(result?.ok).toBe(false);
+    expect(result?.error).toContain(other);
+  });
+
   it("[live-lifecycle AC-36] the supervisor re-checks the port of each request, naming both", async () => {
     const rig = await makeLiveRig();
     await upAttached(rig);
@@ -365,7 +404,10 @@ describe("awh live up", { timeout: 30_000 }, () => {
 
   it("[live-lifecycle AC-29] says how to install extensions-cli when it is missing", async () => {
     const rig = await makeLiveRig();
-    const result = await rig.live("up", [], { env: { PATH: "/usr/bin:/bin" } });
+    await rm(join(rig.dir, "bin", "extensions-cli"));
+    const result = await rig.live("up", [], {
+      env: { PATH: `${join(rig.dir, "bin")}:/usr/bin:/bin` },
+    });
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("pnpm setup:sdk");
     expect(await rig.events()).toHaveLength(0);
