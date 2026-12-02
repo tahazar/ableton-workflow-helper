@@ -117,13 +117,13 @@ optional.
 - **AC-6** The supervisor shall never exit on its own; only `awh live
   down` ends it. When it finds the run record corrupt or missing, it
   shall rewrite it within 5 s.
-- **AC-6a** A command that acts on recorded processes while no supervisor
+- **AC-34** A command that acts on recorded processes while no supervisor
   runs (AC-13, AC-27) shall first take the supervisor lock (AC-1) and
   hold it until done, so no supervisor starts in the meantime. The lock
   says whether its holder is a supervisor or a command. A command that
   finds it held by another live command waits for it, within its own
   timeout, then exits non-zero naming the holder.
-- **AC-6b** The session's target app and gateway port are the running
+- **AC-35** The session's target app and gateway port are the running
   supervisor's, or, when none runs, the run record's while it names at
   least one verified process. When `--live` or `--port` is given and
   differs from them, the command shall act on nothing, exit non-zero, and
@@ -131,11 +131,11 @@ optional.
   session's values instead of `AWH_LIVE_APP` and `AWH_PORT`, so a session
   can be checked, extended and ended from another shell. A successful
   `awh live down` removes the run record.
-- **AC-6c** The supervisor shall apply AC-6b, AC-11 and AC-12 again when
+- **AC-36** The supervisor shall apply AC-35, AC-11 and AC-12 again when
   it handles each `up` request, and refuse with the same message, since
   the state can change between a command's checks and the supervisor
   handling its request.
-- **AC-6d** When the supervisor runs but does not answer a `status`
+- **AC-37** When the supervisor runs but does not answer a `status`
   request within 5 s, `awh live status` shall report it as
   `unresponsive`, and `awh live up` and `awh live down` shall exit
   non-zero at once, naming its PID. `awh live down --end-supervisor` shall
@@ -147,7 +147,7 @@ optional.
 
 `awh live up` makes its checks in this order and stops at the first that
 decides the outcome: platform (AC-30), the session's target app and port
-(AC-6b), an unresponsive supervisor (AC-6d), target app (AC-28),
+(AC-35), an unresponsive supervisor (AC-37), target app (AC-28),
 `extensions-cli` (AC-29), a Live from another app (AC-12), an attached session (AC-9),
 `--set` with Live running (AC-11), the gateway port (AC-13, AC-14), then
 the session state (AC-7, AC-8, AC-10).
@@ -214,7 +214,7 @@ the session state (AC-7, AC-8, AC-10).
   | Component | States |
   | --- | --- |
   | Live | `other app` (a Live from another app runs; named), `up` (the Live in the run record, verified), `unverified` (a target-app Live runs that the record does not verify), `down` |
-  | Supervisor | `up`, `busy` (AC-6d), `unresponsive` (AC-6d), `dead` (none runs, and the run record names at least one verified process), `down` |
+  | Supervisor | `up`, `busy` (AC-37), `unresponsive` (AC-37), `dead` (none runs, and the run record names at least one verified process), `down` |
   | Gateway | `up` (attached), `blocked` (a supervisor runs and the port holder is not its Extension Host), `stale` (a supervisor runs, its Extension Host holds the port and answers, not attached), `unverified` (answers, no supervisor runs), `held` (a process holds the port but does not answer `/ping`; named), `down` |
   | AWH Remote | `up`, `absent` |
 
@@ -250,8 +250,8 @@ the session state (AC-7, AC-8, AC-10).
 - **AC-24** When the session did not launch its Live and `--quit-live` is
   not given, or the session's Live is not running, the supervisor shall
   stop the extension host and exit, leave any Live running, and `awh live
-  down` exits 0 unless AC-24a applies.
-- **AC-24a** In every path, when `--quit-live` or `--force` is given and a
+  down` exits 0 unless AC-38 applies.
+- **AC-38** In every path, when `--quit-live` or `--force` is given and a
   target-app Live is still running when `awh live down` finishes, it
   shall exit non-zero and say why that Live was not ended (adopted
   without `--quit-live`, not verified, or the quit failed).
@@ -272,7 +272,7 @@ the session state (AC-7, AC-8, AC-10).
 - **AC-27** When no supervisor runs, `awh live down` shall act only on
   verified processes from the run record: stop a verified extension host,
   and treat a verified Live as AC-22 to AC-25 describe, doing the
-  supervisor's part itself, under the supervisor lock (AC-6a), and
+  supervisor's part itself, under the supervisor lock (AC-34), and
   addressing the app named in the run record, never the command's. It
   shall settle Live first and then stop the extension host whatever the
   quit's result, since with no supervisor left a running host would
@@ -305,7 +305,9 @@ the session state (AC-7, AC-8, AC-10).
 
 ## For the design
 
-Each of these is an obligation the design states and tests:
+`design.md` answers each of these, and its state tables are the precise
+rule for every combination of supervisor, Live, extension host and
+request:
 
 - How AC-1 holds: taking a stale lock atomically, then confirming the
   taker holds it.
@@ -376,8 +378,8 @@ reviews replaced the criteria, so numbers changed.
   starts and stops the extension host, and writes the run record, and it
   stops the host when Live exits (AC-1 to AC-6). The host otherwise
   serves a stale Set (U2), and the SDK gives the extension no way to see
-  Live's PID. The supervisor re-checks each request (AC-6c), and a
-  command that acts without one holds its lock (AC-6a).
+  Live's PID. The supervisor re-checks each request (AC-36), and a
+  command that acts without one holds its lock (AC-34).
 - Processes are identified by PID, path and start time (Terms,
   "Verified"), never by name.
 - `down` quits only a Live the session launched, or with `--quit-live`
