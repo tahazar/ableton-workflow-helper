@@ -1,5 +1,5 @@
 import { inject, onTestFinished } from "vitest";
-import { NODE_LIB } from "./node-copy.js";
+import { NODE_LIB, nodeCopy } from "./node-copy.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { existsSync, readFileSync } from "node:fs";
@@ -152,10 +152,15 @@ async function freeUdpPort(): Promise<number> {
 // Hard links keep `ps` reporting the linked path, as for a real Live, and
 // cost nothing. They come from the run's node copy (node-copy.ts), never
 // node itself.
-const NODE_COPY = inject("awhLiveNodeCopy");
+const NODE_DIR: string | undefined = inject("awhLiveNodeDir");
 
 async function linkNode(dest: string): Promise<void> {
-  await link(NODE_COPY, dest);
+  if (NODE_DIR === undefined) {
+    throw new Error(
+      "the awh live rig needs the global setup test/live/node-copy.ts; run it through packages/cli/vitest.config.ts",
+    );
+  }
+  await link(await nodeCopy(NODE_DIR), dest);
 }
 
 async function linkNodeLib(parentOfBinDir: string): Promise<void> {
