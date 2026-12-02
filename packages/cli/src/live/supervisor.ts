@@ -268,17 +268,18 @@ class Supervisor {
       markStarted = resolve;
     });
     checkSocketPath(this.files.socket);
-    await rm(this.files.socket, { force: true });
-    await this.listen();
     // Confirm after one poll, so two takers of a stale lock in the same
     // instant settle before either acts (design.md, "The lock", step 4).
+    // Only the confirmed holder touches the socket path: closing a listener
+    // unlinks the path, which by then may be the winner's.
     await sleep(this.t.pollMs);
     const confirmed = await readLock(this.files);
     if (confirmed === undefined || confirmed === "corrupt" || confirmed.nonce !== this.lock.nonce) {
       this.log("info", "another process took the lock while this supervisor started; exiting");
-      this.server?.close();
       return this.finish(0);
     }
+    await rm(this.files.socket, { force: true });
+    await this.listen();
     this.log("info", `supervising ${this.record.targetApp} on gateway port ${this.record.port}`);
     await this.startRows();
     markStarted();

@@ -289,8 +289,10 @@ meets the ending supervisor.
 
 A socket file whose supervisor is gone refuses connections; the lock
 decides whether a supervisor runs, never the socket's existence. A new
-supervisor listens only after it holds the lock, and removes a stale
-socket file first.
+supervisor listens only after it holds the lock and has confirmed it
+(step 4 of the lock), and removes a stale socket file first: one that
+loses the confirmation never touches the path, which may be the
+winner's.
 
 ## Live control (`live-app.ts`)
 
