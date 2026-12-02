@@ -149,7 +149,9 @@ directory.
   shares its process group: during `extensions-cli run`, `ps -o
   pid=,ppid=,pgid=,comm=` showed the host's parent as the `extensions-cli`
   process and both in one group, and `lsof` named the host as the port's
-  listener (C25). `extensions-cli` itself showed `comm` as a bare `node`,
+  listener (C25). The host's `comm` was `/Applications/Ableton Live 12
+  Beta.app/Contents/Helpers/ExtensionHost/node`. `extensions-cli` itself
+  showed `comm` as a bare `node`,
   because its `#!/usr/bin/env node` line finds `node` on `PATH`.
 
 ## Conflicts with the acceptance criteria
