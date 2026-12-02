@@ -102,10 +102,13 @@ describe("awh live up", { timeout: 30_000 }, () => {
     await upAttached(rig);
     const suite = await rig.makeApp("Other Live");
     const otherPid = await rig.startLive(suite);
+    const clisBefore = await count(rig, "cli-start");
     const result = await rig.live("up");
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(`${suite}/Contents/MacOS/Live`);
     expect(result.stderr).toContain(String(otherPid));
+    expect(await count(rig, "cli-start")).toBe(clisBefore);
+    expect(await count(rig, "live-start")).toBe(2);
   });
 
   it("[live-lifecycle AC-13] [live-lifecycle AC-8] stops a host left by a dead supervisor and keeps the launched flag", async () => {
@@ -229,10 +232,11 @@ describe("awh live up", { timeout: 30_000 }, () => {
     expect((await rig.ping())?.bridge?.kind).toBe("sdk");
   });
 
-  it("[live-lifecycle AC-17] a silent Remote device is reported absent and is no error", async () => {
+  it("[live-lifecycle AC-17] [live-lifecycle AC-7] without --set opens Live's default Set; a silent Remote device is absent and no error", async () => {
     const rig = await makeLiveRig();
     const result = await rig.live("up");
     expect(result.status).toBe(0);
+    expect((await rig.events()).find((e) => e.event === "live-start")?.set).toBeNull();
     expect(componentLine(result.stdout, "AWH Remote")).toMatch(/^AWH\sRemote\s+absent\b/);
   });
 
@@ -323,11 +327,12 @@ describe("awh live up", { timeout: 30_000 }, () => {
     expect(result.stderr).toContain(rig.app);
   });
 
-  it("[live-lifecycle AC-36] the supervisor re-checks for another app's Live on each request", async () => {
+  it("[live-lifecycle AC-36] the supervisor re-checks for another app's Live when a request arrives", async () => {
     const rig = await makeLiveRig();
     await upAttached(rig);
     const other = await rig.makeApp("Other Live");
     await rig.startLive(other);
+    const sentAt = Date.now();
     const result = lastResult(
       await rig.request({
         op: "up",
@@ -335,9 +340,11 @@ describe("awh live up", { timeout: 30_000 }, () => {
         port: rig.port,
         requireRemote: false,
         remotePort: rig.remotePort,
-        timeoutMs: 2000,
+        timeoutMs: 8000,
       }),
     );
+    // Refused on arrival, not after waiting out the request's timeout.
+    expect(Date.now() - sentAt).toBeLessThan(1500);
     expect(result?.ok).toBe(false);
     expect(result?.error).toContain(other);
   });
@@ -446,9 +453,12 @@ describe("awh live up", { timeout: 30_000 }, () => {
     await upAttached(rig);
     const start = (await rig.events()).find((e) => e.event === "cli-start");
     expect(start?.cwd).toBe(rig.extensionDir);
-    expect(start?.args).toEqual(
-      expect.arrayContaining(["run", "--live", rig.app, "--storage-directory", "--temp-directory"]),
-    );
+    const args = Array.isArray(start?.args) ? start.args.map(String) : [];
+    const valueOf = (flag: string) => args[args.indexOf(flag) + 1];
+    expect(args[0]).toBe("run");
+    expect(valueOf("--live")).toBe(rig.app);
+    expect(valueOf("--storage-directory")).toBe(".dev/storage");
+    expect(valueOf("--temp-directory")).toBe(".dev/temp");
     expect(start?.port).toBe(String(rig.port));
   });
 });

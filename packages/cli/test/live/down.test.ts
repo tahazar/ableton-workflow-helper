@@ -124,8 +124,10 @@ describe("awh live down", { timeout: 30_000 }, () => {
     const ended = await eventAt(rig, "live-terminated");
     if (osa === undefined || ended === undefined)
       throw new Error("no quit request, or Live not ended");
-    // Ended at the force point, not before and not at the AppleScript timeout.
-    expect(ended - osa.at).toBeGreaterThanOrEqual(TEST_TIMINGS.forcePointMs);
+    // Ended at the force point: not at once, and not at the AppleScript timeout.
+    // osascript logs once it has started, up to a few hundred ms after the
+    // supervisor spawned it and began timing the force point.
+    expect(ended - osa.at).toBeGreaterThanOrEqual(TEST_TIMINGS.forcePointMs - 500);
     expect(ended - osa.at).toBeLessThan(TEST_TIMINGS.forcePointMs + 1500);
     // The quit request was still pending at the force point.
     expect(Number(osa.seconds) * 1000).toBeGreaterThan(TEST_TIMINGS.forcePointMs);

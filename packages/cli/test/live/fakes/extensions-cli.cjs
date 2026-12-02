@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Fake `extensions-cli`, copied onto PATH as `extensions-cli` and run as
 // `node <script> run --live <app> --storage-directory <d> --temp-directory <d>`.
 // Like the real one (research.md, U1), it neither starts nor waits for

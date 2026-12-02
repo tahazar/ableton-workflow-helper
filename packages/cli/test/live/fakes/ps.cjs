@@ -46,10 +46,10 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "-p") pids = args[++i].split(",").map(Number);
 }
 
-const bootSeconds = Number(/btime (\d+)/.exec(fs.readFileSync("/proc/stat", "utf8"))[1]);
-const ticks = Number(
-  childProcess.execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim(),
-);
+// One boot time and tick rate per rig (AWH_FAKE_BTIME, AWH_FAKE_CLK_TCK),
+// so a clock step cannot move a start time between two calls.
+const bootSeconds = Number(process.env.AWH_FAKE_BTIME);
+const ticks = Number(process.env.AWH_FAKE_CLK_TCK);
 const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n) => String(n).padStart(2, "0");

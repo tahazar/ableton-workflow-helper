@@ -43,32 +43,39 @@ describe("live supervisor", { timeout: 30_000 }, () => {
     expect(lines.some((l) => l.includes("Connected to Live"))).toBe(true);
   });
 
+  // Waits of 400, 800 and 1600 ms, then the 1600 ms cap: wide enough that
+  // poll quantization and process start-up on a loaded runner cannot blur
+  // doubling into a fixed wait.
+  const BACKOFF = { backoffMs: 400, backoffMaxMs: 1600 };
+
   it("[live-lifecycle AC-2] does not start extensions-cli before Live runs, and doubles the wait between failed attempts up to the cap", async () => {
     const rig = await makeLiveRig();
     await rig.setBehaviour({ connect: "never", connectMs: 20 });
-    expect((await rig.live("up", ["--timeout", "8"])).status).not.toBe(0);
+    const up = await rig.live("up", ["--timeout", "10"], { timings: BACKOFF });
+    expect(up.status).not.toBe(0);
     const liveAt = (await rig.events()).find((e) => e.event === "live-start")?.at ?? Infinity;
     const at = await starts(rig);
     expect(at[0]).toBeGreaterThanOrEqual(liveAt);
     const gaps = at.slice(1).map((t, i) => t - (at[i] ?? t));
-    // Waits of 200, 400, 800 ms, then the 1000 ms cap. Each gap also holds
-    // a fixed overhead (the connect time, process start-up, a poll), so the
-    // test compares differences between gaps, which cancel it.
-    const waits = [200, 400, 800, 1000, 1000];
+    // Each gap also holds a fixed overhead (the connect time, start-up, a
+    // poll); differences between gaps cancel it.
+    const waits = [400, 800, 1600, 1600];
     expect(gaps.length).toBeGreaterThanOrEqual(waits.length);
     waits.forEach((wait, i) => expect(gaps[i] ?? 0).toBeGreaterThanOrEqual(wait * 0.9));
-    expect((gaps[1] ?? 0) - (gaps[0] ?? 0)).toBeGreaterThanOrEqual(150);
-    expect((gaps[2] ?? 0) - (gaps[1] ?? 0)).toBeGreaterThanOrEqual(300);
-    expect(Math.abs((gaps[4] ?? 0) - (gaps[3] ?? 0))).toBeLessThan(400);
+    expect((gaps[1] ?? 0) - (gaps[0] ?? 0)).toBeGreaterThanOrEqual(200);
+    expect((gaps[2] ?? 0) - (gaps[1] ?? 0)).toBeGreaterThanOrEqual(400);
+    expect(Math.abs((gaps[3] ?? 0) - (gaps[2] ?? 0))).toBeLessThan(600);
   });
 
   it("[live-lifecycle AC-2] resets the wait to its start once the gateway has attached", async () => {
     const rig = await makeLiveRig();
-    // Fail long enough for the wait to reach its 1000 ms cap, then connect.
+    // Fail until the wait reaches its cap, then connect.
     await rig.setBehaviour({ connect: "never", connectMs: 20 });
-    const up = rig.live("up", ["--timeout", "15"]);
-    await rig.waitFor("the wait to reach its cap", async () =>
-      (await starts(rig)).length >= 5 ? true : undefined,
+    const up = rig.live("up", ["--timeout", "20"], { timings: BACKOFF });
+    await rig.waitFor(
+      "the wait to reach its cap",
+      async () => ((await starts(rig)).length >= 4 ? true : undefined),
+      15_000,
     );
     await rig.setBehaviour({ connectMs: 20 });
     expect((await up).status).toBe(0);
@@ -80,8 +87,9 @@ describe("live supervisor", { timeout: 30_000 }, () => {
     await rig.waitFor("a restart", async () =>
       (await starts(rig)).length > before ? true : undefined,
     );
-    // A reset wait is 200 ms; one left at the cap would be 1000 ms.
-    expect(((await starts(rig)).at(-1) ?? 0) - killedAt).toBeLessThan(700);
+    // A reset wait (400 ms) plus the stop grace and a few polls stays well
+    // under the 1600 ms a wait left at the cap would take.
+    expect(((await starts(rig)).at(-1) ?? 0) - killedAt).toBeLessThan(1300);
   });
 
   it("[live-lifecycle AC-3] stops its host and logs the holder's command line when another process holds the port", async () => {
@@ -102,10 +110,10 @@ describe("live supervisor", { timeout: 30_000 }, () => {
         ? true
         : undefined,
     );
-    const hosts = (await rig.events()).filter((e) => e.event === "host-start");
-    expect(hosts.length).toBeGreaterThan(0);
-    await rig.waitFor("its own hosts to be stopped", async () =>
-      hosts.every((h) => typeof h.pid === "number" && !rig.alive(h.pid)) ? true : undefined,
+    const clis = (await rig.events()).filter((e) => e.event === "cli-start");
+    expect(clis.length).toBeGreaterThan(0);
+    await rig.waitFor("its own extensions-cli processes to be stopped", async () =>
+      clis.every((c) => typeof c.pid === "number" && !rig.alive(c.pid)) ? true : undefined,
     );
     expect(rig.alive(holder.pid)).toBe(true);
   });

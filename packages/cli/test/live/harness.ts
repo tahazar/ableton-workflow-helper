@@ -79,6 +79,8 @@ export interface RunOptions {
   env?: Record<string, string>;
   /** The platform `run()` is told it runs on. */
   platform?: NodeJS.Platform;
+  /** Timings on top of TEST_TIMINGS, for tests that need wider margins. */
+  timings?: Partial<Record<keyof typeof TEST_TIMINGS, number>>;
 }
 
 export interface Identity {
@@ -245,6 +247,16 @@ async function runLive(
   }
 }
 
+// The Linux fake ps computes start times from the boot time; reading it
+// once per rig keeps a clock step from moving a process's start time
+// between two looks (design.md, "Tests").
+function linuxClock(): Record<string, string> {
+  if (process.platform !== "linux") return {};
+  const btime = /btime (\d+)/.exec(readFileSync("/proc/stat", "utf8"))?.[1] ?? "";
+  const ticks = execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim();
+  return { AWH_FAKE_BTIME: btime, AWH_FAKE_CLK_TCK: ticks };
+}
+
 export async function makeLiveRig(): Promise<LiveRig> {
   if (!["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"].some((p) => existsSync(p))) {
     throw new Error("awh live tests need lsof (design.md, Tests); install it");
@@ -278,6 +290,10 @@ export async function makeLiveRig(): Promise<LiveRig> {
     `#!/bin/sh\nexec "${node}" "${dir}/osascript.cjs" "$@"\n`,
   );
   await writeExecutable(join(bin, "ps"), `#!/bin/sh\nexec "${node}" "${dir}/ps.cjs" "$@"\n`);
+  // Executable with a node shebang, as the real `extensions-cli` is
+  // (research.md, U9), so an implementation that checks PATH for an
+  // executable finds it.
+  await chmod(join(dir, "extensions-cli.cjs"), 0o755);
   await symlink(join(dir, "extensions-cli.cjs"), join(bin, "extensions-cli"));
   await writeExecutable(
     join(bin, "open"),
@@ -303,6 +319,7 @@ export async function makeLiveRig(): Promise<LiveRig> {
     AWH_FAKE_DIR: dir,
     AWH_REAL_PS: REAL_PS,
     AWH_CORE_URL: CORE_URL,
+    ...linuxClock(),
   };
   const children: ChildProcess[] = [];
   const closers: (() => void)[] = [];
@@ -361,7 +378,7 @@ export async function makeLiveRig(): Promise<LiveRig> {
           "live",
           cmd,
           "--timings",
-          JSON.stringify(TEST_TIMINGS),
+          JSON.stringify({ ...TEST_TIMINGS, ...opts.timings }),
           ...(cmd === "down"
             ? []
             : [
@@ -405,7 +422,7 @@ export async function makeLiveRig(): Promise<LiveRig> {
     makeApp: (name) => buildApp(dir, name),
     occupyPort: async (answerPing) => {
       const server = answerPing
-        ? `require("http").createServer((q,s)=>{s.setHeader("content-type","application/json");s.end(JSON.stringify({service:"other",bridge:{kind:"other"}}))})`
+        ? `require("http").createServer((q,s)=>{s.setHeader("content-type","application/json");s.end(JSON.stringify({service:"awh-gateway",bridge:{kind:"other",name:"another gateway"},uptimeMs:1}))})`
         : `require("net").createServer(()=>{})`;
       // The child prints "listening" only once it holds the port itself,
       // so a fake host that bound first cannot pass for it.
@@ -522,16 +539,22 @@ export async function makeLiveRig(): Promise<LiveRig> {
     // their command line, and supervisors carry its state directory in
     // their environment, including one that lost the lock and is not
     // recorded anywhere.
-    const supervisors = supervisorPids();
+    // Supervisors first, so none starts another extensions-cli between the
+    // scan and the kill; then everything else the rig started.
+    const kill = (pid: number) => {
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
+    };
+    for (const pid of [...supervisorPids(), lock?.pid ?? -1]) kill(pid);
     const fakes = psLines(["-axo", "pid=,command="])
       .filter((l) => l.includes(dir))
       .map(pidOf);
-    const pids = new Set<number>([
-      ...supervisors,
-      ...fakes,
-      ...children.map((c) => c.pid ?? -1),
-      lock?.pid ?? -1,
-    ]);
+    const pids = new Set<number>([...fakes, ...children.map((c) => c.pid ?? -1)]);
     for (const pid of pids) {
       if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
         try {
@@ -547,9 +570,16 @@ export async function makeLiveRig(): Promise<LiveRig> {
   return rig;
 }
 
-/** A plain long-lived process, for locks and records that name a process the tool did not start. */
+/**
+ * A plain long-lived process, for locks and records that name a process
+ * the tool did not start. It leads its own process group, so a wrong
+ * `kill(-pid)` reaches it too.
+ */
 export function spawnSleeper(): ChildProcess {
-  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1<<30)"], { stdio: "ignore" });
+  const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1<<30)"], {
+    stdio: "ignore",
+    detached: true,
+  });
   onTestFinished(() => {
     child.kill("SIGKILL");
   });
