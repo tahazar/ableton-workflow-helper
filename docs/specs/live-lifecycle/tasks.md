@@ -8,7 +8,7 @@ locked.
 - [x] 1. `gatewayPort(env)` in `@awh/core` (AC-31). Still open: the
       extension's one-line change to use it, which waits on U11 (does the
       extension see `AWH_PORT` in `process.env`)
-- [ ] 2. Typed `pingGateway(port)` in `packages/cli/src/gateway-client.ts`,
+- [x] 2. Typed `pingGateway(port)` in `packages/cli/src/gateway-client.ts`,
       used by `awh ping` (rule 9)
 - [ ] 3. `live/state.ts`: state directory, run record read and atomic
       write, the lock with takeover (AC-1, AC-6, AC-32, AC-34)

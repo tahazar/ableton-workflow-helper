@@ -23,6 +23,7 @@ import { Command, CommanderError } from "commander";
 import { TAP_PORT, sendToTap } from "./osc.js";
 import { analysisPython } from "./analysis-python.js";
 import { GatewayError } from "./gateway-error.js";
+import { pingGateway } from "./gateway-client.js";
 import { loadNamedEntry, resolveStyleSpec } from "./style-lookup.js";
 import { hasFields, readStateFile } from "./state-file.js";
 import {
@@ -305,10 +306,7 @@ function buildProgram(io: CliIo, deps: LiveDeps): { program: Command; exitCode: 
     .description("Check the gateway is alive and which bridge is behind it")
     .action(async () => {
       const opts = program.opts<GlobalOpts>();
-      const body = (await callGateway(opts, "/ping")) as {
-        bridge: { kind: string; name: string; liveApiVersion?: string };
-        uptimeMs: number;
-      };
+      const body = await pingGateway(Number(opts.port));
       output(
         opts,
         body,
