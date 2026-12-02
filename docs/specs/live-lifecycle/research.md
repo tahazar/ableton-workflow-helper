@@ -133,6 +133,12 @@ directory.
   prove a normal exit. Whether an extension connects to the right one of
   two running Lives was not measured (C22).
 
+- **U12.** A start-up dialog blocks the extension and is logged. With
+  the beta held on the crash-recovery dialog that SIGTERM had left (U6),
+  `extensions-cli run` printed `Failed to connect to Live within 10s` and
+  exited, and Live's `Log.txt` held `Message Box: Live unexpectedly quit
+  while you were working on the Live Set "A.als." Would you like to
+  recover your work?` (C28).
 - **U8.** The Extension Host inherits the environment `extensions-cli
   run` is started with: run with `AWH_PORT=8799` and a marker variable,
   both appeared in `ps eww` for the Extension Host (C24). The extension
@@ -187,10 +193,10 @@ resolves each one; its "Changes since the first draft" says how.
   where macOS may refuse Apple Events (`-1743`) (C26). Check: run the
   quit from an SSH session to the Mac with a throwaway Set open.
 - **U11.** Whether the extension's runtime exposes inherited variables as
-  `process.env`, and its own PID as `process.pid` (C27). U8 saw `AWH_PORT`
+  `process.env` (C27). U8 saw `AWH_PORT`
   in the Extension Host's environment with `ps eww`, not from inside the
-  extension. Check: log `process.env.AWH_PORT` and `process.pid` once
-  from the extension in dev mode.
+  extension. Check: log `process.env.AWH_PORT` once from the extension
+  in dev mode.
 
 ```citations
 - id: C1
@@ -335,6 +341,12 @@ resolves each one; its "Changes since the first draft" says how.
   claim: osascript quit over SSH fails with -1743 or works as locally.
   status: unverified
 - id: C27
-  claim: The extension can read AWH_PORT from process.env and its PID from process.pid.
+  claim: The extension can read AWH_PORT from process.env.
   status: unverified
+- id: C28
+  claim: A start-up dialog stops the extension from connecting and appears in Log.txt as a Message Box line.
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: printed `Failed to connect to Live within 10s` and
+  measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 ```
