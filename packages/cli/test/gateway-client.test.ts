@@ -51,6 +51,21 @@ describe("pingGateway", () => {
     expect(await reasonOf(pingGateway(port, { timeoutMs: 200 }))).toBe("timeout");
   });
 
+  it("says timeout when the headers come and the body never does", async () => {
+    const server = createHttpServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.flushHeaders();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    expect(await reasonOf(pingGateway(port, { timeoutMs: 200 }))).toBe("timeout");
+  });
+
   it("throws the gateway's own error when its bridge fails", async () => {
     const server = createHttpServer((_req, res) => {
       res.statusCode = 503;

@@ -54,6 +54,9 @@ function errnoCode(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+const isTimeout = (err: unknown): boolean =>
+  err instanceof DOMException && err.name === "TimeoutError";
+
 /**
  * `GET /ping` on the loopback gateway at `port`. Resolves with the reply;
  * throws `GatewayError` when the gateway answers with its error body, and
@@ -67,20 +70,20 @@ export async function pingGateway(
   const url = `http://127.0.0.1:${port}/ping`;
   const hint =
     "Is Live running with the AWH extension loaded (or `awh serve-fake` for offline dev)?";
+  const timedOut = (err: unknown) =>
+    new GatewayUnreachableError(
+      url,
+      "timeout",
+      `Could not reach the gateway at ${url}: no answer within ${opts.timeoutMs} ms.\n${hint}`,
+      { cause: err },
+    );
   let res: Response;
   try {
     res = await fetch(url, {
       signal: opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new GatewayUnreachableError(
-        url,
-        "timeout",
-        `Could not reach the gateway at ${url}: no answer within ${opts.timeoutMs} ms.\n${hint}`,
-        { cause: err },
-      );
-    }
+    if (isTimeout(err)) throw timedOut(err);
     const code = errnoCode(err);
     throw new GatewayUnreachableError(
       url,
@@ -93,6 +96,8 @@ export async function pingGateway(
   try {
     body = await res.json();
   } catch (err) {
+    // The timeout also aborts reading the body: headers came, the rest did not.
+    if (isTimeout(err)) throw timedOut(err);
     throw new GatewayUnreachableError(
       url,
       "not-a-gateway",
