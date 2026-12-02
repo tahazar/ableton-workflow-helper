@@ -1,8 +1,8 @@
 # Requirements: save and new Set (`awh live save | new`, `down --save`)
 
-- Status: draft, 2026-12-01; revised after the measurements of
-  2026-12-02 (`research.md` M10 to M20). Needs owner approval before
-  design; what is still open is under "Open questions".
+- Status: approved, 2026-12-02, by the owner, after the measurements
+  of 2026-12-02 (`research.md` M10 to M20). What is still open moves
+  to the design (see "Open questions").
 - Research: `research.md` in this folder
 - Depends on: `docs/specs/live-lifecycle/` (draft, not yet on
   `main`). Its terms (target app, gateway
@@ -457,7 +457,7 @@ files offline, Windows, non-English UI languages, and a save state in
 - Measured: U1, U5, U6, U7, U8, U13 and the Suite `Creator` header
   (M10 to M19), and U2 for a terminal, a detached child, a launchd
   job and a denied Automation prompt (M18).
-- Before approval: whether AC-S19 needs the code for a missing
+- For the design: whether AC-S19 needs the code for a missing
   Accessibility grant. A denied Automation grant is measured as -1743
   (M18), but the Accessibility case is not, and M20 shows -1719 also
   for a missing window, so a denied read must be told apart by more
