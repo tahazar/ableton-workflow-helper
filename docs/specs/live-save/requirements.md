@@ -67,7 +67,8 @@ in AC-S19 once.
   percent-encoded `file://` URL decoded to a path, names the same file
   as the Set path: same device and inode, or, when either file is
   gone, the same path after resolving symlinks in its folder. When
-  `AXDocument` is missing or cannot be decoded, the check cannot tell,
+  `AXDocument` is missing or cannot be decoded, or System Events
+  reports no main window (M20), the check cannot tell,
   which counts neither as showing the Set nor as showing another one,
   and the supervisor reads again. The title holds only the file name
   and cannot tell Sets apart (`research.md`, M13).
@@ -378,10 +379,10 @@ Each of these is an obligation the design states and tests:
 ## Known limits
 
 - A person must grant Accessibility and Automation permission once, in
-  a logged-in macOS session. A supervisor started from a terminal
-  inherits the terminal app's grants; a launchd job does not, and its
-  first query waits on a consent prompt until the press timeout
-  (M18). Over SSH is unmeasured (U2).
+  a logged-in macOS session. Queries worked from a shell whose host app
+  holds the grants and from a child detached from it; from a launchd
+  job they timed out with -1712, for a reason not yet confirmed (M18).
+  Over SSH is unmeasured (U2).
 - Saving with Live behind another app works (M10). Saving with Live
   minimized, on another Space or with the screen locked is unmeasured
   (U1, U3). AC-S2 never brings Live to the front, so if a press fails
@@ -451,11 +452,14 @@ files offline, Windows, non-English UI languages, and a save state in
 - Measured: U1, U5, U6, U7, U8, U13 and the Suite `Creator` header
   (M10 to M19), and U2 for a terminal, a detached child and a launchd
   job (M18).
-- Before approval: whether U15 (the Suite's windows missing from
-  System Events for a minute after start, M20) needs a criterion. As
-  written, AC-S4 keeps the path pending, so `save` refuses rather than
-  guessing.
-- During design: U3, U4, U9 to U12, the rest of U2 and U14. AC-S12 starts
+- Before approval: the rest of U2, the error codes System Events
+  returns once a prompt is denied. AC-S19 rests on them, and M20 shows
+  -1719 also for a missing window, so a denied read must be told apart
+  by more than that number. Also whether U15 (the Suite's windows
+  missing from System Events for about a minute after start, M20)
+  needs a criterion: as written, "Shows the Set" cannot tell, AC-S4
+  keeps the path pending, and `save` refuses rather than guessing.
+- During design: U3, U4, U9 to U12 and the rest of U14. AC-S12 starts
   a fresh extension host after every switch whatever U12 shows, and
   AC-S13 refuses templates from another Live version.
 - Whether a new Set switches inside the running Live or restarts Live

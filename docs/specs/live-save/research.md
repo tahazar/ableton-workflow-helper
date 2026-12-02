@@ -283,26 +283,30 @@ permission.
   subrole `AXDialog`, no title and no buttons through accessibility. It
   reads `Save changes to "<Set>" before closing?` with Don't Save, Cancel
   and Save. A quit by name sent while it was up timed out with -1712.
-- **M18 (U2).** The same two `osascript` calls (an Automation-only
-  `get name of first process whose frontmost is true` of System Events,
-  and an Accessibility read of Finder's menu bar) worked from a shell
-  whose host app holds both grants, and from a child of that shell
-  detached with `nohup … &!`. Run as a launchd job (`launchctl submit`,
-  parent `launchd`), both timed out after their 10 s Apple-event timeout
-  with -1712 and no permission error code, which fits a consent prompt
-  waiting on screen. Which entry appeared in System Settings was not
-  checked. So a supervisor started from a terminal inherits that
-  terminal app's grants, and a launchd job needs its own.
+- **M18 (U2).** Two `osascript` calls (System Events' `get name of
+  first process whose frontmost is true`, and a read of Finder's menu
+  bar item names) worked from a zsh shell hosted by a desktop app that
+  holds both grants, and from a child of that shell started with
+  `nohup … &!` while the shell stayed open. Run as a launchd job
+  (`launchctl submit`, parent `launchd`, run twice before `launchctl
+  remove`), both calls timed out after their 10 s Apple-event timeout
+  with -1712 each time, with no permission error code. Nobody watched
+  the screen or System Settings, so a pending consent prompt is one
+  explanation and a job without access to the login session's window
+  server is another. A host without grants, and closing the parent
+  shell, were not tried.
 - **M19 (U14, Suite header).** A Set saved by Ableton Live 12 Suite
   12.3.6 starts `<Ableton MajorVersion="5" MinorVersion="12.0_12300"
   SchemaChangeCount="1" Creator="Ableton Live 12.3.6" Revision="…">`,
   and the Suite's `CFBundleShortVersionString` is `12.3.6
   (2026-02-24_3ba2aa8bc4)`, so M9's rule holds for a release build. The
   Set was a copy of one saved by 12.3.2, opened with no dialog and saved
-  in place by the menu press.
+  in place by the menu press. A screenshot taken while System Events
+  saw no windows (M20) showed the Set loaded and no dialog.
 - **M20.** For about a minute after the Suite started on that Set,
   System Events returned no windows for its process (`every window`
-  empty, `window 1` failing with -1719), though the window showed the
+  empty; `window 1` failing with `Can't get window 1 of process 1 whose
+  unix id = 1986. Invalid index. (-1719)`), though the window showed the
   Set, `CGWindowListCopyWindowInfo` listed it titled `S`, and the menu
   press worked. The cause is unknown (U15).
 
@@ -368,7 +372,9 @@ version and date with each result.
   Suite and the beta on a Set, and read `every window` of each by PID
   every few seconds for two minutes. Record when the main window
   appears, and whether Spaces, full screen or which app is frontmost
-  changes it. AC-S4 cannot promote a pending path while it lasts.
+  changes it. AC-S4 cannot promote a pending path while it lasts, so a
+  cold-start `awh live new` on the Suite may outrun its 60 s default
+  timeout (AC-S16).
 
 ```citations
 - id: C1
@@ -491,7 +497,7 @@ version and date with each result.
   source: file:docs/specs/live-save/research.md
   tier: 1
   quote: With Finder frontmost, pressing File > Save Live Set by
-  measured: Live 12.4.25b2 (M10 to M18) and 12.3.6 (M19, M20), macOS 15.5, one Mac, 2026-12-02, throwaway Sets of 60 to 250 KB in a temporary folder (live-save checks)
+  measured: Live 12.4.25b2 (M10 to M17), System Events and Finder only (M18), Live 12.3.6 (M19, M20), macOS 15.5, one Mac, 2026-12-02, throwaway Sets of 60 to 250 KB in a temporary folder (live-save checks)
 - id: C19
   claim: Live keeps Undo and Crash recovery folders in its preferences folder.
   source: file:docs/specs/live-save/research.md
