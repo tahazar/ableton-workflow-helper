@@ -145,6 +145,13 @@ directory.
   still bound 8720, because `packages/extension/src/main.ts` passes the
   fixed default. Reading `AWH_PORT` there makes the port configurable.
 
+- **U9.** The Extension Host is a direct child of `extensions-cli` and
+  shares its process group: during `extensions-cli run`, `ps -o
+  pid=,ppid=,pgid=,comm=` showed the host's parent as the `extensions-cli`
+  process and both in one group, and `lsof` named the host as the port's
+  listener (C25). `extensions-cli` itself showed `comm` as a bare `node`,
+  because its `#!/usr/bin/env node` line finds `node` on `PATH`.
+
 ## Conflicts with the acceptance criteria
 
 These were found against the first draft of the criteria, and the
@@ -184,11 +191,6 @@ resolves each one; its "Changes since the first draft" says how.
   attached and Live already running, so either the cold start or the
   extension may mark the Set changed. Check both apart before relying on
   the workaround.
-- **U9.** Whether the Extension Host's parent process is `extensions-cli`
-  (C25). Its executable is `<app>/Contents/Helpers/ExtensionHost/node`:
-  `pgrep -lf` during U1 listed it as `/Applications/Ableton Live 12
-  Beta.app/Contents/Helpers/ExtensionHost/node`. Check: during
-  `extensions-cli run`, `ps -o pid=,ppid=,comm=` for both.
 - **U10.** What `osascript -e 'quit app "…"'` returns when run over SSH,
   where macOS may refuse Apple Events (`-1743`) (C26). Check: run the
   quit from an SSH session to the Mac with a throwaway Set open.
@@ -335,8 +337,11 @@ resolves each one; its "Changes since the first draft" says how.
   quote: both appeared in `ps eww` for the Extension Host
   measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 - id: C25
-  claim: The Extension Host's parent process is extensions-cli.
-  status: unverified
+  claim: The Extension Host is a direct child of extensions-cli and shares its process group.
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: showed the host's parent as the `extensions-cli`
+  measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 - id: C26
   claim: osascript quit over SSH fails with -1743 or works as locally.
   status: unverified
