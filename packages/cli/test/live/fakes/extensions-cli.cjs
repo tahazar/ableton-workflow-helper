@@ -19,7 +19,7 @@ const behaviour = () => {
 const log = (event, extra = {}) =>
   fs.appendFileSync(
     path.join(dir, "events.log"),
-    `${JSON.stringify({ event, pid: process.pid, ...extra })}\n`,
+    `${JSON.stringify({ event, at: Date.now(), pid: process.pid, ...extra })}\n`,
   );
 
 const args = process.argv.slice(2);
@@ -37,22 +37,28 @@ const liveRunning = () => {
   return out.split("\n").some((line) => line.trim() === `${app}/Contents/MacOS/Live`);
 };
 
+// With "gate", wait for the test to create gate-open, so it can take the
+// port first without racing the fake host.
+const gated = () => behaviour().gate === true && !fs.existsSync(path.join(dir, "gate-open"));
 const connectMs = behaviour().connectMs ?? 200;
-setTimeout(() => {
-  if (behaviour().connect === "never" || !liveRunning()) {
-    process.stdout.write("✗ Failed to connect to Live within 10s.\n");
-    log("cli-failed");
-    process.exit(1);
-  }
-  const host = childProcess.spawn(
-    `${app}/Contents/Helpers/ExtensionHost/node`,
-    [path.join(dir, "fake-host.mjs"), process.env.AWH_CORE_URL],
-    { stdio: "inherit" },
-  );
-  process.stdout.write("✓ Connected to Live. Press Ctrl+C to stop.\n");
-  process.on("SIGTERM", () => {
-    host.kill("SIGTERM");
-    process.exit(0);
-  });
-  host.on("exit", (code) => process.exit(code ?? 1));
-}, connectMs);
+const whenOpen = (then) => (gated() ? setTimeout(() => whenOpen(then), 20) : then());
+whenOpen(() =>
+  setTimeout(() => {
+    if (behaviour().connect === "never" || !liveRunning()) {
+      process.stdout.write("✗ Failed to connect to Live within 10s.\n");
+      log("cli-failed");
+      process.exit(1);
+    }
+    const host = childProcess.spawn(
+      `${app}/Contents/Helpers/ExtensionHost/node`,
+      [path.join(dir, "fake-host.mjs"), process.env.AWH_CORE_URL],
+      { stdio: "inherit" },
+    );
+    process.stdout.write("✓ Connected to Live. Press Ctrl+C to stop.\n");
+    process.on("SIGTERM", () => {
+      host.kill("SIGTERM");
+      process.exit(0);
+    });
+    host.on("exit", (code) => process.exit(code ?? 1));
+  }, connectMs),
+);

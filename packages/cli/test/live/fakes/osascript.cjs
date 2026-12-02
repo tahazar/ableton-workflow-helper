@@ -1,6 +1,7 @@
 // Fake `osascript` for `osascript -e 'on run argv' ... -e 'end run' <name> <n>`:
 // asks the fake Live of <name>.app to quit, per live-behaviour.json "quit":
 //   "exit"   (default) quit at once; exit 0
+//   "slow"   accept the quit and exit 0; Live closes after slowQuitMs
 //   "dialog" leave Live running; after <n> s exit 1 with -1712, or exit 0
 //            if Live dies meanwhile (research.md, U6)
 //   "cancel" exit 1 with -128
@@ -21,7 +22,7 @@ try {
 }
 fs.appendFileSync(
   path.join(dir, "events.log"),
-  `${JSON.stringify({ event: "osascript", name, seconds, args })}\n`,
+  `${JSON.stringify({ event: "osascript", at: Date.now(), name, seconds, args })}\n`,
 );
 
 const exe = `${dir}/${name}.app/Contents/MacOS/Live`;
@@ -42,7 +43,7 @@ if (pid === undefined) fail(-600, "Application isn't running.");
 const quit = behaviour.quit ?? "exit";
 if (quit === "cancel") fail(-128, "User canceled.");
 if (quit === "error") fail(-1743, "Not authorized to send Apple events.");
-if (quit === "exit") {
+if (quit === "exit" || quit === "slow") {
   process.kill(pid, "SIGUSR1");
   process.exit(0);
 }

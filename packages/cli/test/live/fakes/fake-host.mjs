@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const log = (event, extra = {}) =>
   appendFileSync(
     join(here, "events.log"),
-    `${JSON.stringify({ event, pid: process.pid, ppid: process.ppid, ...extra })}\n`,
+    `${JSON.stringify({ event, at: Date.now(), pid: process.pid, ppid: process.ppid, ...extra })}\n`,
   );
 
 const { createGatewayServer, FakeLiveBridge } = await import(process.argv[2]);

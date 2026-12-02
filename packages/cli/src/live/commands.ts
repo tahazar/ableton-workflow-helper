@@ -47,6 +47,7 @@ export function registerLiveCommands(
     .option("--timeout <seconds>", "how long to wait for the gateway", "60")
     .option("--require-remote", "also wait for the AWH Remote device", false)
     .option("--remote-port <port>", "AWH Remote OSC port")
+    .option("--remote-reply-port <port>", "port the AWH Remote replies on")
     .addOption(timings())
     .action(notImplemented("up"));
 
@@ -56,6 +57,7 @@ export function registerLiveCommands(
     .option("--live <app>", "the Live application")
     .option("--gateway-only", "check only that the gateway answers (works through a tunnel)", false)
     .option("--remote-port <port>", "AWH Remote OSC port")
+    .option("--remote-reply-port <port>", "port the AWH Remote replies on")
     .addOption(timings())
     .action(notImplemented("status"));
 

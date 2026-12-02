@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createGatewayServer, FakeLiveBridge } from "@awh/core";
-import { makeLiveRig, type LiveRig } from "./harness.js";
+import { componentLine, makeLiveRig, type LiveRig } from "./harness.js";
 import { asRecord } from "./record.js";
 
 /**
- * `awh live status` (requirements.md AC-18 to AC-21, AC-37): the state of
- * each component, the exit code, the fake gateway, the gateway-only
+ * `awh live status` (requirements.md AC-18 to AC-21, AC-37): each
+ * component's state, the exit code, the fake gateway, the gateway-only
  * check, and a supervisor that is busy or does not answer.
  */
 
@@ -15,17 +15,22 @@ interface StatusJson {
   live: { state: string };
   supervisor: { state: string };
   gateway: { state: string; bridge?: string };
-  remote: { state: string };
+  remote: { state: string; version?: string };
 }
 
-async function statusJson(
-  rig: LiveRig,
-  args: string[] = [],
-): Promise<{ status: number | null; body: StatusJson }> {
-  const result = await rig.live("status", ["--remote-port", String(rig.remotePort), ...args], {
-    global: ["--json"],
-  });
-  return { status: result.status, body: JSON.parse(result.stdout) as StatusJson };
+const isStatusJson = (v: unknown): v is StatusJson =>
+  typeof v === "object" &&
+  v !== null &&
+  ["live", "supervisor", "gateway", "remote"].every(
+    (k) => k in v && typeof (v as Record<string, unknown>)[k] === "object",
+  );
+
+async function statusJson(rig: LiveRig): Promise<{ status: number | null; body: StatusJson }> {
+  const result = await rig.live("status", [], { global: ["--json"] });
+  const body: unknown = JSON.parse(result.stdout);
+  if (!isStatusJson(body))
+    throw new Error(`status --json printed an unexpected shape: ${result.stdout}`);
+  return { status: result.status, body };
 }
 
 describe("awh live status", { timeout: 30_000 }, () => {
@@ -41,6 +46,14 @@ describe("awh live status", { timeout: 30_000 }, () => {
     expect(body.remote.state).toBe("absent");
   });
 
+  it("[live-lifecycle AC-18] reports a Remote device that answers as up, with its version", async () => {
+    const rig = await makeLiveRig();
+    await rig.startRemote("3.1");
+    const { body } = await statusJson(rig);
+    expect(body.remote.state).toBe("up");
+    expect(body.remote.version).toBe("3.1");
+  });
+
   it("[live-lifecycle AC-18] [live-lifecycle AC-19] reports everything down and exits non-zero with no session", async () => {
     const rig = await makeLiveRig();
     const { status, body } = await statusJson(rig);
@@ -50,7 +63,14 @@ describe("awh live status", { timeout: 30_000 }, () => {
     expect(body.gateway.state).toBe("down");
   });
 
-  it("[live-lifecycle AC-18] reports another app's Live first, and a gateway that answers without a supervisor as unverified", async () => {
+  it("[live-lifecycle AC-18] reports a target-app Live outside any session as unverified", async () => {
+    const rig = await makeLiveRig();
+    await rig.startLive();
+    const { body } = await statusJson(rig);
+    expect(body.live.state).toBe("unverified");
+  });
+
+  it("[live-lifecycle AC-18] reports another app's Live first, a dead supervisor, and a gateway answering without one as unverified", async () => {
     const rig = await makeLiveRig();
     expect((await rig.live("up")).status).toBe(0);
     const rec = await record(rig);
@@ -62,6 +82,25 @@ describe("awh live status", { timeout: 30_000 }, () => {
     expect(body.supervisor.state).toBe("dead");
     expect(body.gateway.state).toBe("unverified");
     expect(status).not.toBe(0);
+  });
+
+  it("[live-lifecycle AC-18] reports a port held by another process while a supervisor runs as blocked", async () => {
+    const rig = await makeLiveRig();
+    await rig.setBehaviour({ gate: true });
+    const up = rig.live("up", ["--timeout", "5"]);
+    await rig.waitFor("extensions-cli to start", async () =>
+      (await rig.events()).some((e) => e.event === "cli-start") ? true : undefined,
+    );
+    await rig.occupyPort(true);
+    await rig.openGate();
+    expect((await up).status).not.toBe(0);
+    const state = await rig
+      .waitFor("the gateway to read as blocked", async () => {
+        const gateway = (await statusJson(rig)).body.gateway.state;
+        return gateway === "blocked" ? gateway : undefined;
+      })
+      .catch(async () => (await statusJson(rig)).body.gateway.state);
+    expect(state).toBe("blocked");
   });
 
   it("[live-lifecycle AC-18] reports a port held by a process that does not answer /ping as held", async () => {
@@ -78,9 +117,9 @@ describe("awh live status", { timeout: 30_000 }, () => {
     try {
       const result = await rig.live("status");
       expect(result.status).toBe(0);
-      expect(result.stdout).toMatch(/gateway\b.*\bup \(fake\)/i);
-      expect(result.stdout).toMatch(/Live\b.*\bnot checked\b/i);
-      expect(result.stdout).toMatch(/supervisor\b.*\bnot checked\b/i);
+      expect(componentLine(result.stdout, "Gateway")).toMatch(/up \(fake\)/);
+      expect(componentLine(result.stdout, "Live")).toMatch(/not checked/);
+      expect(componentLine(result.stdout, "Supervisor")).toMatch(/not checked/);
     } finally {
       await server.stop();
     }
@@ -93,7 +132,7 @@ describe("awh live status", { timeout: 30_000 }, () => {
     try {
       const result = await rig.live("status", [], { platform: "linux" });
       expect(result.status).toBe(0);
-      expect(result.stdout).toMatch(/up \(fake\)/);
+      expect(componentLine(result.stdout, "Gateway")).toMatch(/up \(fake\)/);
     } finally {
       await server.stop();
     }
@@ -104,8 +143,8 @@ describe("awh live status", { timeout: 30_000 }, () => {
     await rig.occupyPort(true);
     const result = await rig.live("status", ["--gateway-only"]);
     expect(result.status).toBe(0);
-    expect(result.stdout).toMatch(/gateway\b.*\banswers\b/i);
-    expect(result.stdout).toMatch(/Live\b.*\bnot checked\b/i);
+    expect(componentLine(result.stdout, "Gateway")).toMatch(/\banswers\b/);
+    expect(componentLine(result.stdout, "Live")).toMatch(/not checked/);
     expect(result.stdout).toMatch(/does not prove/i);
   });
 
@@ -113,7 +152,7 @@ describe("awh live status", { timeout: 30_000 }, () => {
     const rig = await makeLiveRig();
     const result = await rig.live("status", ["--gateway-only"]);
     expect(result.status).not.toBe(0);
-    expect(result.stdout).toMatch(/gateway\b.*\bdown\b/i);
+    expect(componentLine(result.stdout, "Gateway")).toMatch(/\bdown\b/);
   });
 
   it("[live-lifecycle AC-37] reports busy while a down waits on Live, and down --end-supervisor refuses it", async () => {
@@ -121,29 +160,29 @@ describe("awh live status", { timeout: 30_000 }, () => {
     expect((await rig.live("up")).status).toBe(0);
     await rig.setBehaviour({ quit: "dialog" });
     const down = rig.live("down", ["--timeout", "6"]);
-    await rig.waitFor("the supervisor to be busy", async () => {
-      const { body } = await statusJson(rig);
-      return body.supervisor.state === "busy" ? true : undefined;
-    });
+    await rig.waitFor("the supervisor to be busy", async () =>
+      (await statusJson(rig)).body.supervisor.state === "busy" ? true : undefined,
+    );
     const end = await rig.live("down", ["--end-supervisor"]);
     expect(end.status).not.toBe(0);
     expect(end.stderr).toMatch(/busy/i);
     expect((await down).status).not.toBe(0);
   });
 
-  it("[live-lifecycle AC-37] reports a stopped supervisor as unresponsive; down names it and --end-supervisor ends it", async () => {
+  it("[live-lifecycle AC-37] reports a stopped supervisor as unresponsive; down names it; --end-supervisor ends it and finishes the cleanup", async () => {
     const rig = await makeLiveRig();
     expect((await rig.live("up")).status).toBe(0);
     const rec = await record(rig);
-    if (!rec) throw new Error("no record");
+    if (!rec?.live || !rec.host) throw new Error("no recorded Live and host");
     process.kill(rec.supervisor.pid, "SIGSTOP");
-    const { body } = await statusJson(rig);
-    expect(body.supervisor.state).toBe("unresponsive");
+    expect((await statusJson(rig)).body.supervisor.state).toBe("unresponsive");
     const down = await rig.live("down");
     expect(down.status).not.toBe(0);
     expect(down.stderr).toContain(String(rec.supervisor.pid));
     const end = await rig.live("down", ["--end-supervisor"]);
+    expect(end.status).toBe(0);
     expect(rig.alive(rec.supervisor.pid)).toBe(false);
-    expect(end.stderr).not.toMatch(/busy/i);
+    expect(rig.alive(rec.host.pid)).toBe(false);
+    expect((await rig.events()).some((e) => e.event === "live-quit")).toBe(true);
   });
 });

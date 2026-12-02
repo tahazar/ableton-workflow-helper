@@ -9,13 +9,25 @@ const path = require("node:path");
 const log = (event, extra = {}) =>
   fs.appendFileSync(
     path.join(__dirname, "events.log"),
-    `${JSON.stringify({ event, pid: process.pid, exe: process.execPath, ...extra })}\n`,
+    `${JSON.stringify({ event, at: Date.now(), pid: process.pid, exe: process.execPath, ...extra })}\n`,
   );
 
 log("live-start", { set: process.argv[2] ?? null });
+// A slow quit (live-behaviour.json "slowQuitMs") models a large Set that
+// takes a while to close after the quit was accepted.
 process.on("SIGUSR1", () => {
-  log("live-quit");
-  process.exit(0);
+  let delay = 0;
+  try {
+    delay =
+      JSON.parse(fs.readFileSync(path.join(__dirname, "live-behaviour.json"), "utf8")).slowQuitMs ??
+      0;
+  } catch {
+    delay = 0;
+  }
+  setTimeout(() => {
+    log("live-quit");
+    process.exit(0);
+  }, delay);
 });
 process.on("SIGTERM", () => {
   log("live-terminated");

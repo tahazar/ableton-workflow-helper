@@ -1,7 +1,7 @@
 import { onTestFinished } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -19,14 +19,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { run } from "../../src/index.js";
+import { decodeOscMessage, encodeOscMessage } from "../../src/osc.js";
 import type { CliResult } from "../helpers.js";
 
 /**
- * A test rig for `awh live`: a temp directory holding fake Live apps, the
- * fakes of every process boundary the design names (design.md, "Tests")
- * first on PATH, a state directory, and free ports. Commands run
- * in-process through `run()`; the supervisor they start runs as a real
- * child process from the built CLI.
+ * A test rig for `awh live`: a temp directory holding fake Live apps, a
+ * fake built extension, the fakes of every process boundary the design
+ * names (design.md, "Tests") first on PATH, a state directory, and free
+ * ports. Commands run in-process through `run()`; the supervisor they
+ * start runs as a real child process from the built CLI.
  */
 
 const FAKES = fileURLToPath(new URL("./fakes/", import.meta.url));
@@ -34,6 +35,10 @@ const CORE_URL = pathToFileURL(
   fileURLToPath(new URL("../../../core/dist/index.js", import.meta.url)),
 ).href;
 const REAL_PS = ["/bin/ps", "/usr/bin/ps"].find((p) => existsSync(p)) ?? "ps";
+// A node built against a shared libnode (Homebrew's) finds it at
+// @loader_path/../lib, so every linked copy gets a `lib` beside its
+// parent directory pointing at node's own.
+const NODE_LIB = join(dirname(realpathSync(process.execPath)), "..", "lib");
 
 /** Fast timings for every command (design.md, "Tests"): thresholds stay at least five polls. */
 export const TEST_TIMINGS = {
@@ -46,18 +51,29 @@ export const TEST_TIMINGS = {
 } as const;
 
 export interface Behaviour {
-  /** How the fake osascript answers a quit. */
-  quit?: "exit" | "dialog" | "cancel" | "error";
+  /** How the fake osascript answers a quit; "slow" returns at once and Live exits after slowQuitMs. */
+  quit?: "exit" | "slow" | "dialog" | "cancel" | "error";
+  slowQuitMs?: number;
   /** The fake extensions-cli never connects. */
   connect?: "never";
   /** How long the fake extensions-cli takes to connect or fail. */
   connectMs?: number;
+  /** The fake extensions-cli waits for `openGate()` before connecting. */
+  gate?: boolean;
   /** The fake `open` fails. */
   open?: "fail";
 }
 
+export interface LiveEvent {
+  event: string;
+  /** Date.now() when the fake logged it. */
+  at: number;
+  pid?: number;
+  [key: string]: unknown;
+}
+
 export interface RunOptions {
-  /** Options before `live`, such as `-p <port>`. */
+  /** Options before `live`, such as `-p <port>` or `--json`. */
   global?: string[];
   /** Environment on top of the rig's. */
   env?: Record<string, string>;
@@ -65,10 +81,10 @@ export interface RunOptions {
   platform?: NodeJS.Platform;
 }
 
-export interface LiveEvent {
-  event: string;
-  pid?: number;
-  [key: string]: unknown;
+export interface Identity {
+  pid: number;
+  exe: string;
+  startTime: string;
 }
 
 export interface LiveRig {
@@ -76,11 +92,18 @@ export interface LiveRig {
   stateDir: string;
   /** The target app, `<dir>/Fake Live.app`. */
   app: string;
+  /** The fake built extension `extensions-cli` should run from. */
+  extensionDir: string;
   port: number;
   remotePort: number;
+  remoteReplyPort: number;
   env: Record<string, string>;
   setBehaviour(b: Behaviour): Promise<void>;
-  /** Runs `awh [global...] live <cmd> --timings ... <args>` in-process. */
+  openGate(): Promise<void>;
+  /**
+   * Runs `awh [global...] live <cmd> --timings ... <args>` in-process; `up`
+   * and `status` also get the rig's Remote ports.
+   */
   live(cmd: "up" | "status" | "down", args?: string[], opts?: RunOptions): Promise<CliResult>;
   events(): Promise<LiveEvent[]>;
   /** Starts a fake Live the way a person would, outside any session. */
@@ -89,17 +112,17 @@ export interface LiveRig {
   makeApp(name: string): Promise<string>;
   /** A TCP listener on the gateway port that is not an Extension Host. */
   occupyPort(answerPing: boolean): Promise<{ pid: number; stop(): void }>;
+  /** A fake AWH Remote device that answers /awh/ping with `version`. */
+  startRemote(version: string): Promise<void>;
   readRecord(): Promise<unknown>;
   waitFor<T>(what: string, probe: () => Promise<T | undefined>, ms?: number): Promise<T>;
   alive(pid: number): boolean;
-  /** Pids of fake processes started under this rig's directory. */
-  pidsUnder(): number[];
-  /** Sends one JSON request to the supervisor's socket and collects the reply lines. */
-  request(body: object): Promise<unknown[]>;
+  /** Sends one JSON request to the supervisor's socket and collects the reply objects. */
+  request(body: object): Promise<Record<string, unknown>[]>;
   /** The gateway's /ping, or undefined when nothing answers. */
   ping(): Promise<{ bridge?: { kind?: string } } | undefined>;
   /** Identity as the design records it, read through the rig's `ps`. */
-  identityOf(pid: number): { pid: number; exe: string; startTime: string };
+  identityOf(pid: number): Identity;
 }
 
 async function freeTcpPort(): Promise<number> {
@@ -124,8 +147,8 @@ async function freeUdpPort(): Promise<number> {
   });
 }
 
-// One link per app to the node binary: hard links keep `ps` reporting the
-// fake app's path, as for a real Live, and cost nothing on one filesystem.
+// Hard links keep `ps` reporting the linked path, as for a real Live, and
+// cost nothing on one filesystem.
 async function linkNode(dest: string): Promise<void> {
   try {
     await link(process.execPath, dest);
@@ -135,17 +158,16 @@ async function linkNode(dest: string): Promise<void> {
   }
 }
 
-// A node built against a shared libnode (Homebrew's) finds it at
-// @loader_path/../lib, so each linked copy gets a `lib` beside its parent
-// directory pointing at node's own.
-const NODE_LIB = join(dirname(realpathSync(process.execPath)), "..", "lib");
+async function linkNodeLib(parentOfBinDir: string): Promise<void> {
+  if (existsSync(NODE_LIB)) await symlink(NODE_LIB, join(parentOfBinDir, "lib"));
+}
 
 async function buildApp(dir: string, name: string): Promise<string> {
   const app = join(dir, `${name}.app`);
-  for (const sub of [["MacOS"], ["Helpers", "ExtensionHost"]]) {
-    await mkdir(join(app, "Contents", ...sub), { recursive: true });
-    if (existsSync(NODE_LIB)) await symlink(NODE_LIB, join(app, "Contents", ...sub, "..", "lib"));
-  }
+  await mkdir(join(app, "Contents", "MacOS"), { recursive: true });
+  await mkdir(join(app, "Contents", "Helpers", "ExtensionHost"), { recursive: true });
+  await linkNodeLib(join(app, "Contents"));
+  await linkNodeLib(join(app, "Contents", "Helpers"));
   await linkNode(join(app, "Contents", "MacOS", "Live"));
   await linkNode(join(app, "Contents", "Helpers", "ExtensionHost", "node"));
   return app;
@@ -164,12 +186,74 @@ function psLines(args: string[]): string[] {
   }
 }
 
+/** The environment of a process as `NAME=value` strings, for cleanup. */
+function environmentOf(pid: number): string[] {
+  try {
+    if (process.platform === "linux") {
+      return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+    }
+    return execFileSync(REAL_PS, ["eww", "-o", "command=", "-p", String(pid)], {
+      encoding: "utf8",
+    }).split(" ");
+  } catch {
+    return [];
+  }
+}
+
+// Commands run in-process and read process.env, and a supervisor they
+// spawn inherits it. Tests start several commands at once, so the
+// variables are saved when the first run starts and restored only when
+// the last one ends.
+let envUsers = 0;
+let savedEnv = new Map<string, string | undefined>();
+
+async function runLive(
+  argv: string[],
+  env: Record<string, string>,
+  platform: NodeJS.Platform,
+): Promise<CliResult> {
+  if (envUsers === 0) savedEnv = new Map();
+  for (const key of Object.keys(env)) {
+    if (!savedEnv.has(key)) savedEnv.set(key, process.env[key]);
+  }
+  envUsers++;
+  Object.assign(process.env, env);
+  let stdout = "";
+  let stderr = "";
+  try {
+    const status = await run(
+      argv,
+      {
+        stdout: { write: (chunk: string) => (stdout += chunk) },
+        stderr: { write: (chunk: string) => (stderr += chunk) },
+      },
+      { platform },
+    );
+    return { status, stdout, stderr };
+  } finally {
+    envUsers--;
+    if (envUsers === 0) {
+      for (const [key, value] of savedEnv) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  }
+}
+
 export async function makeLiveRig(): Promise<LiveRig> {
+  if (!["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"].some((p) => existsSync(p))) {
+    throw new Error("awh live tests need lsof (design.md, Tests); install it");
+  }
   const dir = await realpath(await mkdtemp(join(tmpdir(), "awh-live-")));
   const stateDir = join(dir, "state");
   const bin = join(dir, "bin");
+  const extensionDir = join(dir, "extension");
   await mkdir(stateDir);
   await mkdir(bin);
+  await mkdir(join(extensionDir, "dist"), { recursive: true });
+  await writeFile(join(extensionDir, "manifest.json"), "{}");
+  await writeFile(join(extensionDir, "dist", "main.js"), "");
   for (const f of [
     "fake-live.cjs",
     "fake-host.mjs",
@@ -181,12 +265,10 @@ export async function makeLiveRig(): Promise<LiveRig> {
   }
   const app = await buildApp(dir, "Fake Live");
   const node = process.execPath;
-  await writeExecutable(
-    join(bin, "node"),
-    `#!/bin/sh\n# Fake node on PATH: reports AWH_FAKE_NODE_VERSION for --version, else runs the real node.\n` +
-      `if [ "$1" = "--version" ]; then echo "\${AWH_FAKE_NODE_VERSION:-v24.11.0}"; exit 0; fi\n` +
-      `exec "${node}" "$@"\n`,
-  );
+  // The real node, linked, so `ps` reports one executable from the first
+  // look; AC-29's version test puts its own wrapper first on PATH.
+  await linkNodeLib(dir);
+  await linkNode(join(bin, "node"));
   await writeExecutable(
     join(bin, "osascript"),
     `#!/bin/sh\nexec "${node}" "${dir}/osascript.cjs" "$@"\n`,
@@ -207,22 +289,19 @@ export async function makeLiveRig(): Promise<LiveRig> {
 
   const port = await freeTcpPort();
   const remotePort = await freeUdpPort();
+  const remoteReplyPort = await freeUdpPort();
   const env: Record<string, string> = {
     PATH: `${bin}:${process.env.PATH ?? ""}`,
     AWH_LIVE_STATE_DIR: stateDir,
     AWH_LIVE_APP: app,
+    AWH_EXTENSION_DIR: extensionDir,
     AWH_PORT: String(port),
     AWH_FAKE_DIR: dir,
     AWH_REAL_PS: REAL_PS,
     AWH_CORE_URL: CORE_URL,
   };
   const children: ChildProcess[] = [];
-
-  const pidsUnder = (): number[] =>
-    psLines(["-axo", "pid=,command="])
-      .filter((l) => l.includes(dir))
-      .map((l) => Number(l.trim().split(/\s+/)[0]))
-      .filter((pid) => Number.isInteger(pid) && pid !== process.pid);
+  const closers: (() => void)[] = [];
 
   const alive = (pid: number): boolean => {
     try {
@@ -245,13 +324,31 @@ export async function makeLiveRig(): Promise<LiveRig> {
     dir,
     stateDir,
     app,
+    extensionDir,
     port,
     remotePort,
+    remoteReplyPort,
     env,
     setBehaviour: (b) => writeFile(join(dir, "live-behaviour.json"), JSON.stringify(b)),
+    openGate: () => writeFile(join(dir, "gate-open"), ""),
     live: (cmd, args = [], opts = {}) =>
       runLive(
-        [...(opts.global ?? []), "live", cmd, "--timings", JSON.stringify(TEST_TIMINGS), ...args],
+        [
+          ...(opts.global ?? []),
+          "live",
+          cmd,
+          "--timings",
+          JSON.stringify(TEST_TIMINGS),
+          ...(cmd === "down"
+            ? []
+            : [
+                "--remote-port",
+                String(remotePort),
+                "--remote-reply-port",
+                String(remoteReplyPort),
+              ]),
+          ...args,
+        ],
         { ...env, ...opts.env },
         opts.platform ?? process.platform,
       ),
@@ -283,25 +380,35 @@ export async function makeLiveRig(): Promise<LiveRig> {
     },
     makeApp: (name) => buildApp(dir, name),
     occupyPort: async (answerPing) => {
-      const script = answerPing
-        ? `require("http").createServer((q,s)=>{s.setHeader("content-type","application/json");s.end(JSON.stringify({service:"other",bridge:{kind:"other"}}))}).listen(${port},"127.0.0.1")`
-        : `require("net").createServer(()=>{}).listen(${port},"127.0.0.1")`;
-      const child = spawn(process.execPath, ["-e", `${script};setInterval(()=>{},1<<30)`, dir], {
-        stdio: "ignore",
+      const server = answerPing
+        ? `require("http").createServer((q,s)=>{s.setHeader("content-type","application/json");s.end(JSON.stringify({service:"other",bridge:{kind:"other"}}))})`
+        : `require("net").createServer(()=>{})`;
+      // The child prints "listening" only once it holds the port itself,
+      // so a fake host that bound first cannot pass for it.
+      const script = `${server}.on("error",e=>{console.error(e.message);process.exit(1)}).listen(${port},"127.0.0.1",()=>console.log("listening"));setInterval(()=>{},1<<30)`;
+      const child = spawn(process.execPath, ["-e", script, dir], {
+        stdio: ["ignore", "pipe", "pipe"],
       });
       children.push(child);
-      await rig.waitFor(
-        "the port to be taken",
-        async () =>
-          new Promise<true | undefined>((resolve) => {
-            const socket = connect(port, "127.0.0.1", () => {
-              socket.destroy();
-              resolve(true);
-            });
-            socket.once("error", () => resolve(undefined));
-          }),
-      );
+      await new Promise<void>((resolve, reject) => {
+        child.stdout.on("data", (d: Buffer) => {
+          if (d.toString().includes("listening")) resolve();
+        });
+        child.on("exit", (code) =>
+          reject(new Error(`the port holder exited (${code}) before listening`)),
+        );
+      });
       return { pid: child.pid ?? -1, stop: () => child.kill("SIGKILL") };
+    },
+    startRemote: async (version) => {
+      const socket = createSocket("udp4");
+      socket.on("message", (msg) => {
+        if (decodeOscMessage(msg).address === "/awh/ping") {
+          socket.send(encodeOscMessage("/awh/pong", [version]), remoteReplyPort, "127.0.0.1");
+        }
+      });
+      await new Promise<void>((resolve) => socket.bind(remotePort, "127.0.0.1", resolve));
+      closers.push(() => socket.close());
     },
     readRecord: () => readJson(join(stateDir, "session.json")),
     waitFor: async (what, probe, ms = 8000) => {
@@ -314,7 +421,6 @@ export async function makeLiveRig(): Promise<LiveRig> {
       }
     },
     alive,
-    pidsUnder,
     request: (body) =>
       new Promise((resolve, reject) => {
         const socket = connect(join(stateDir, "supervisor.sock"));
@@ -322,23 +428,19 @@ export async function makeLiveRig(): Promise<LiveRig> {
         socket.setEncoding("utf8");
         socket.on("connect", () => socket.write(`${JSON.stringify(body)}\n`));
         socket.on("data", (chunk: string) => (buffer += chunk));
-        socket.on("end", () =>
-          resolve(
-            buffer
-              .split("\n")
-              .filter(Boolean)
-              .map((l) => JSON.parse(l) as unknown),
-          ),
-        );
+        socket.on("end", () => {
+          const replies = buffer
+            .split("\n")
+            .filter(Boolean)
+            .map((l) => JSON.parse(l) as unknown);
+          const objects = replies.filter(
+            (r): r is Record<string, unknown> => typeof r === "object" && r !== null,
+          );
+          if (objects.length === replies.length) resolve(objects);
+          else reject(new Error(`a reply that is not a JSON object: ${buffer}`));
+        });
         socket.on("error", reject);
       }),
-    identityOf: (pid) => {
-      const out = execFileSync(join(bin, "ps"), ["-o", "lstart=,comm=", "-p", String(pid)], {
-        encoding: "utf8",
-        env: { ...process.env, ...env, LC_ALL: "C", TZ: "UTC" },
-      }).trimEnd();
-      return { pid, startTime: out.slice(0, 24), exe: out.slice(24).trim() };
-    },
     ping: async () => {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/ping`, {
@@ -349,23 +451,39 @@ export async function makeLiveRig(): Promise<LiveRig> {
         return undefined;
       }
     },
+    identityOf: (pid) => {
+      const out = execFileSync(join(bin, "ps"), ["-o", "lstart=,comm=", "-p", String(pid)], {
+        encoding: "utf8",
+        env: { ...process.env, ...env, LC_ALL: "C", TZ: "UTC" },
+      }).trimEnd();
+      return { pid, startTime: out.slice(0, 24), exe: out.slice(24).trim() };
+    },
   };
 
   onTestFinished(async () => {
+    for (const close of closers) close();
     const lock = (await readJson(join(stateDir, "supervisor.lock"))) as
       | { pid?: number }
       | undefined;
-    const record = (await readJson(join(stateDir, "session.json"))) as
-      | { supervisor?: { pid?: number } }
-      | undefined;
+    // Every process started for this rig: fakes carry its directory on
+    // their command line, and supervisors carry its state directory in
+    // their environment, including one that lost the lock and is not
+    // recorded anywhere.
+    const lines = psLines(["-axo", "pid=,command="]);
+    const pidOf = (l: string) => Number(l.trim().split(/\s+/)[0]);
+    const supervisors = lines
+      .filter((l) => l.includes("live supervise"))
+      .map(pidOf)
+      .filter((pid) => environmentOf(pid).includes(`AWH_LIVE_STATE_DIR=${stateDir}`));
+    const fakes = lines.filter((l) => l.includes(dir)).map(pidOf);
     const pids = new Set<number>([
-      ...pidsUnder(),
+      ...supervisors,
+      ...fakes,
       ...children.map((c) => c.pid ?? -1),
       lock?.pid ?? -1,
-      record?.supervisor?.pid ?? -1,
     ]);
     for (const pid of pids) {
-      if (pid > 0 && pid !== process.pid) {
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) {
         try {
           process.kill(pid, "SIGKILL");
         } catch {
@@ -379,39 +497,7 @@ export async function makeLiveRig(): Promise<LiveRig> {
   return rig;
 }
 
-/**
- * Runs the CLI in-process through `run()`, as `runCli` in ../helpers.ts
- * does, with the platform passed in. `env` is set on `process.env` for the
- * run so a supervisor the command spawns inherits it, then restored.
- */
-async function runLive(
-  argv: string[],
-  env: Record<string, string>,
-  platform: NodeJS.Platform,
-): Promise<CliResult> {
-  const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
-  Object.assign(process.env, env);
-  let stdout = "";
-  let stderr = "";
-  try {
-    const status = await run(
-      argv,
-      {
-        stdout: { write: (chunk: string) => (stdout += chunk) },
-        stderr: { write: (chunk: string) => (stderr += chunk) },
-      },
-      { platform },
-    );
-    return { status, stdout, stderr };
-  } finally {
-    for (const [key, value] of saved) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-}
-
-/** Spawns a plain process and returns its pid, for locks held by a "command". */
+/** A plain long-lived process, for locks and records that name a process the tool did not start. */
 export function spawnSleeper(): ChildProcess {
   const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1<<30)"], { stdio: "ignore" });
   onTestFinished(() => {
@@ -420,5 +506,18 @@ export function spawnSleeper(): ChildProcess {
   return child;
 }
 
-/** The `packages/extension` directory the supervisor should run extensions-cli from. */
-export const EXTENSION_DIR = fileURLToPath(new URL("../../../extension", import.meta.url));
+/** A PATH whose first `node` reports `version` for `--version`, for AC-29's version check. */
+export async function oldNodeOnPath(rig: LiveRig, version: string): Promise<string> {
+  const wrapperDir = join(rig.dir, "old-node");
+  await mkdir(wrapperDir);
+  await writeExecutable(
+    join(wrapperDir, "node"),
+    `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi\nexec "${process.execPath}" "$@"\n`,
+  );
+  return `${wrapperDir}:${rig.env.PATH ?? ""}`;
+}
+
+/** The line of command output about one component, e.g. `componentLine(out, "Live")`. */
+export function componentLine(output: string, component: string): string {
+  return output.split("\n").find((l) => l.trimStart().startsWith(component)) ?? "";
+}

@@ -1,8 +1,7 @@
 /**
  * The run record as design.md ("State directory") defines it, for tests to
- * read `session.json`. The cast is at the file boundary: the JSON comes
- * from the supervisor under test, and each test asserts the fields it
- * relies on.
+ * read `session.json`. `asRecord` checks the fields the design requires
+ * before the cast, so a record of the wrong shape reads as no record.
  */
 export interface Proc {
   pid: number;
@@ -22,8 +21,42 @@ export interface RunRecord {
   host?: Proc & { forLive: Proc };
 }
 
+const isProc = (value: unknown): value is Proc =>
+  typeof value === "object" &&
+  value !== null &&
+  "pid" in value &&
+  typeof value.pid === "number" &&
+  "exe" in value &&
+  typeof value.exe === "string" &&
+  "startTime" in value &&
+  typeof value.startTime === "string";
+
 export function asRecord(value: unknown): RunRecord | undefined {
-  return typeof value === "object" && value !== null && "supervisor" in value
-    ? (value as RunRecord)
+  if (typeof value !== "object" || value === null) return undefined;
+  const ok =
+    "targetApp" in value &&
+    typeof value.targetApp === "string" &&
+    "port" in value &&
+    typeof value.port === "number" &&
+    "extensionDir" in value &&
+    typeof value.extensionDir === "string" &&
+    "supervisor" in value &&
+    isProc(value.supervisor) &&
+    (!("live" in value) || isProc(value.live)) &&
+    (!("cli" in value) || isProc(value.cli)) &&
+    (!("host" in value) || isProc(value.host));
+  return ok ? (value as RunRecord) : undefined;
+}
+
+/** The `result` of the last reply to a socket request. */
+export function lastResult(
+  replies: Record<string, unknown>[],
+): { ok?: boolean; error?: string } | undefined {
+  const result = replies.at(-1)?.result;
+  return typeof result === "object" && result !== null
+    ? {
+        ok: "ok" in result && typeof result.ok === "boolean" ? result.ok : undefined,
+        error: "error" in result && typeof result.error === "string" ? result.error : undefined,
+      }
     : undefined;
 }
