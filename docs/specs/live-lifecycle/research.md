@@ -127,8 +127,11 @@ directory.
   both running, each with its own window, `quit app "Ableton Live 12
   Beta"` reached only the beta: its save dialog appeared, and after Don't
   Save only the beta exited. A Live started while another runs logs
-  `Start as first instance: no`. Whether an extension connects to the
-  right one of two running Lives was not measured (C22).
+  `Start as first instance: no`. SIGTERM also ends a Live held on the
+  save dialog during a pending `quit` request, within a second, and that
+  request then returns exit 0, so a successful `osascript` quit does not
+  prove a normal exit. Whether an extension connects to the right one of
+  two running Lives was not measured (C22).
 
 - **U8.** The Extension Host inherits the environment `extensions-cli
   run` is started with: run with `AWH_PORT=8799` and a marker variable,
