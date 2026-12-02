@@ -12,9 +12,9 @@ Ableton's Live 12 manual and Apple's automation documentation were read
 on 2026-12-01. Neither says how Live behaves when its menus are driven
 from a script, so those facts come from measurements, from files Live
 wrote during the live-lifecycle checks, or are marked unverified with a
-check to run. Facts measured for the live-lifecycle spec (branch
-`claude/zealous-albattani-979ual`, `docs/specs/live-lifecycle/research.md`,
-not yet merged) are repeated under "Measured on the Mac" so this document
+check to run. Facts measured for the live-lifecycle spec
+(`docs/specs/live-lifecycle/research.md`, not yet on `main`) are
+repeated under "Measured on the Mac" so this document
 stands on its own. Before 2026-12-02 nothing here drove or quit Live;
 the live-save checks (M10 to M17) did, on throwaway Sets.
 
@@ -84,8 +84,8 @@ Live's own save code, so the file is exactly what Live writes.
 - **Menu titles.** The manual names the commands Save Live Set, Save
   Live Set As and New Live Set (C12). Menu titles follow Live's UI
   language, which the SDK exposes as `environment.language` (C4). Exact
-  titles (including the ellipsis character) and their state while a
-  dialog is open are unverified (U8).
+  titles are in M14 (three ASCII dots, not an ellipsis character);
+  their state while a dialog is open is unverified (U8).
 - **Knowing the save finished.** No API or log line marks a save. Files
   from the 2026-12-01 checks show what a save in place leaves behind:
   the Set file is rewritten (new size and mtime), and the previous
@@ -136,9 +136,9 @@ Live's own save code, so the file is exactly what Live writes.
   Live counts a Set as changed right after opening it when this Live did
   not save the file (C17), so the copied template will read as changed
   until its first save, and the current Set must be saved before another
-  is opened. Whether a Set this Live just saved stays unchanged with the
-  extension attached is the open question U6 (the live-lifecycle U7 saw
-  a cold-started Set ask to save with no edits).
+  is opened. A Set this Live just saved stays unchanged with the
+  extension attached, and switching or quitting then raises no dialog
+  (M15); every Set reads as changed right after opening (M16).
 - **The gateway after a Set switch.** The live-lifecycle checks showed
   the extension host serving a stale Set after Live restarts (C17).
   Whether it follows a Set switch inside the same Live is unverified
@@ -148,9 +148,8 @@ Live's own save code, so the file is exactly what Live writes.
   log names each document it loads (`Loading document "<path>"`), but it
   also logs internal defaults such as the default MIDI track `.als` when
   a track is created (C14), so the last log line is not reliably the
-  open Set. The Set path `awh` itself opened is known; whether the
-  window title, read through accessibility, names the open Set and so
-  catches a person opening another one is unverified (U7).
+  open Set. The main window's `AXDocument` attribute gives the open
+  Set's file URL, and the title only its file name (M13).
 
 ## Candidate B: writing `.als` files offline
 
@@ -200,8 +199,8 @@ later feature (offline Set generation).
 - **Restart per Set.** Instead of switching Sets in one Live, end each
   Set with save and quit, then `up --set` the next. Slower (a cold start
   each time) but every Set gets a fresh Live and extension host. Kept as
-  the fallback if U12 rules out switching. It does not help with U6: a
-  saved Set that still reads as changed stops the quit as well.
+  the fallback if U12 rules out switching. Both routes need a saved Set
+  to read as unchanged, which M15 showed on Live 12.4.25b2.
 
 ## Measured on the Mac
 
@@ -236,8 +235,9 @@ From the live-lifecycle checks on Live 12.4.25b2, macOS 15.5,
 
 From the live-save checks on Live 12.4.25b2, macOS 15.5, 2026-12-02,
 with throwaway copies of a Set the beta saved, in fresh Project folders
-made with `mkdir` (C22). `osascript` ran from a shell whose host app
-already had Accessibility and Automation permission.
+made with `mkdir`, each Set about 250 KB, on one Mac (C22). `osascript`
+ran from a shell whose host app already had Accessibility and Automation
+permission.
 
 - **M10 (U1).** With Finder frontmost, pressing File > Save Live Set by
   PID saved the Set. Live stayed in the background, and `osascript`
@@ -246,7 +246,8 @@ already had Accessibility and Automation permission.
   Project Info"` was enough: the press rewrote `T Project/T.als` in
   place with no panel. A Set one folder deeper (`D Project/sub/D.als`)
   also saved in place, with its backup at `D Project/Backup/sub/D
-  [date].als`, so a Project folder above the parent counts too. Sets
+  [date].als`, so a Project folder one level above the parent counts
+  too; deeper levels were not tried. Sets
   copied under a new file name saved the same way.
 - **M12 (U4, partly).** Each save gave the Set file a new inode, and the
   previous inode moved into `Backup/` under the dated name. The size
@@ -254,8 +255,9 @@ already had Accessibility and Automation permission.
   show a save.
 - **M13 (U7).** The main window's title is the Set's file name without
   `.als`, with no Project folder name. The window's `AXDocument`
-  attribute is the open Set's `file://` URL, and it followed every Set
-  switch. There is no `AXModified`; the `AXEdited` attribute of the
+  attribute is the open Set's percent-encoded `file://` URL (the Sets
+  were opened by their `/private/tmp/...` path), and it followed every
+  Set switch. There is no `AXModified`; the `AXEdited` attribute of the
   window's close button is the changed state: true after any open, false
   right after a save.
 - **M14 (U8, U13).** The File menu, in order: New Live Set, Open Live
@@ -264,8 +266,10 @@ already had Accessibility and Automation permission.
   Live Set As..., Save a Copy..., Collect All and Save, Save Live Set As
   Template..., Save Live Set As Default Set..., Export Audio/Video...,
   Export MIDI Clip..., with separators between groups. The ellipses are
-  three ASCII dots. Save Live Set is enabled exactly when `AXEdited` is
-  true. Pressing it while disabled also exits 0, and writes nothing.
+  three ASCII dots. In every state observed (after opening, after a
+  save, after a Set switch), Save Live Set was enabled exactly when
+  `AXEdited` was true. Pressing it while disabled also exits 0, and
+  writes nothing.
 - **M15 (U6).** After a save, `open -a` of another Set switched Sets in
   about 4 s with no dialog, and a quit by name ended Live within 5 s with
   no dialog. Both held with no extension running and with `extensions-cli
@@ -309,24 +313,10 @@ version and date with each result.
   (temporary file and rename) or the size grows in place, and how long
   from the press until the file gunzips completely. Note when the
   `Backup/` entry appears relative to the new file.
-- **U5. A Project folder made by hand.** Measured (M11). Confirm M6
-  while watching: make `T Project/Ableton Project Info/` with `mkdir
-  -p`, copy a Set saved by the target Live to `T Project/T.als`, open
-  it, press Save Live Set, and record that no panel appears and where
-  the file is written. Repeat with the Set one folder deeper (`T
-  Project/sub/T.als`) and with the copied file renamed, to learn whether
-  only the parent folder counts.
-- **U6. Unchanged after save.** Measured (M15). With the extension
-  attached, open a copied template, save it through the menu, make no
-  edits, then (a) `open -a` another Set and (b) quit by name. Record
-  whether either asks to save. Repeat without the extension. This shares
-  a cause with the live-lifecycle U7.
-- **U7. The window title.** Measured (M13). With a Set open, run `tell
-  application "System Events" to get name of every window of (first
-  process whose unix id is <pid>)`, and read the `AXDocument` and
-  `AXModified`-style attributes if present. Record whether the title
-  names the Set (and its Project), whether it changes after an edit, and
-  whether it changes when another Set opens.
+- **U5. A Project folder made by hand.** Measured (M11). Left: a
+  Project folder two or more levels above the Set.
+- **U6. Unchanged after save.** Measured (M15).
+- **U7. The window title.** Measured (M13).
 - **U8. Menu titles and state.** English titles measured (M14); another
   language and the state while a dialog is open remain. Record `name of
   every menu item of menu "File" of menu bar 1` for the process, with
@@ -349,11 +339,7 @@ version and date with each result.
 - **U12. The gateway after a Set switch.** With the extension attached,
   open another Set with `open -a`. Record whether `awh status` shows the
   new Set (track count and names) without restarting `extensions-cli`.
-- **U13. Save on an unchanged Set.** Measured (M14). Open a Set this
-  Live saved, make no edits, and read `enabled` of File > Save Live Set;
-  press it, and record whether the file's mtime changes and a `Backup/`
-  entry appears. If Live skips the write, "Save confirmed" must rest on
-  an unchanged state read from the window (U7) instead of the file.
+- **U13. Save on an unchanged Set.** Measured (M14).
 - **U14. Template from another Live version.** Open, in the beta, a copy
   of a Set saved by the newer Live 13 beta (if installed), and one saved
   by the older Suite. Record any dialog on opening and on the first save,
@@ -482,7 +468,7 @@ version and date with each result.
   source: file:docs/specs/live-save/research.md
   tier: 1
   quote: With Finder frontmost, pressing File > Save Live Set by
-  measured: Live 12.4.25b2, macOS 15.5, 2026-12-02, throwaway Sets in a temporary folder (live-save checks)
+  measured: Live 12.4.25b2, macOS 15.5, one Mac, 2026-12-02, throwaway Sets of about 250 KB in a temporary folder (live-save checks)
 - id: C19
   claim: Live keeps Undo and Crash recovery folders in its preferences folder.
   source: file:docs/specs/live-save/research.md

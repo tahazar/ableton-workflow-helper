@@ -4,8 +4,8 @@
   2026-12-02 (`research.md` M10 to M17). Needs owner approval before
   design; what is still open is under "Open questions".
 - Research: `research.md` in this folder
-- Depends on: `docs/specs/live-lifecycle/` (draft, branch
-  `claude/zealous-albattani-979ual`). Its terms (target app, gateway
+- Depends on: `docs/specs/live-lifecycle/` (draft, not yet on
+  `main`). Its terms (target app, gateway
   port, supervisor, session, run record, verified, attached, launched)
   are used here unchanged, and its criteria are cited as lifecycle AC-n.
 
@@ -63,11 +63,14 @@ in AC-S19 once.
   the main window does not show yet (AC-S4).
 - **Main window.** Live's document window, not a dialog or panel in
   front of it.
-- **Shows the Set.** The main window's `AXDocument` attribute is the
-  `file://` URL of the Set path, compared after both paths are
-  resolved to their real paths (Live reports `/private/tmp`, not
-  `/tmp`). The title holds only the file name and cannot tell Sets
-  apart (`research.md`, M13).
+- **Shows the Set.** The main window's `AXDocument` attribute, a
+  percent-encoded `file://` URL decoded to a path, names the same file
+  as the Set path: same device and inode, or, when either file is
+  gone, the same path after resolving symlinks in its folder. When
+  `AXDocument` is missing or cannot be decoded, the check cannot tell,
+  which counts neither as showing the Set nor as showing another one,
+  and the supervisor reads again. The title holds only the file name
+  and cannot tell Sets apart (`research.md`, M13).
 - **Unchanged check.** Reading the `AXEdited` attribute of the main
   window's close button: false means Live counts the Set as unchanged
   (M13). Save Live Set is enabled exactly when it is true (M14).
@@ -200,12 +203,13 @@ in AC-S19 once.
   and the missing permission, worded as AC-S19 says, and says that
   granting the permission now does not make this Set savable: a
   person saves it in Live.
-- **AC-S8** When the Set path is known but its parent folder is not a
-  Project folder, `awh live save` shall press nothing, exit non-zero, and
-  say that Live would open a Save As panel that nothing can close
-  unattended. When the file no longer exists, or the file or its folder
-  is not writable, it does the same and names that cause; how Live
-  reacts to saving there is unmeasured (U11) and may be the same panel.
+- **AC-S8** When the Set path is known but neither its parent folder nor
+  any of its ancestors is a Project folder, `awh live save` shall press
+  nothing, exit non-zero, and say that Live would open a Save As panel
+  that nothing can close unattended. When the file no longer exists, or
+  the file or its folder is not writable, it does the same and names
+  that cause; how Live reacts to saving there is unmeasured (U11) and
+  may be the same panel.
 - **AC-S9** When the Set is savable, `awh live save` shall, unless the
   unchanged check shows the Set unchanged, press File > Save Live Set.
   It shall exit 0 once the save is confirmed, printing the Set path.
@@ -219,7 +223,9 @@ in AC-S19 once.
   that a dialog is probably open in Live, except when the unchanged
   check shows the Set unchanged, which counts as save confirmed. A
   press on a disabled item exits 0 and writes nothing (M14), so the
-  state is read before every press.
+  state is read before every press. When, after a press, the item is
+  disabled and `AXEdited` is still true, the command stops at once
+  with this message instead of waiting for AC-S10's timeout.
 - **AC-S11a** Only for `awh live new` and `awh live down --save`: after
   their save is confirmed, and immediately before `new` opens another
   Set or `down --save` asks Live to quit, the supervisor shall make the
@@ -303,20 +309,20 @@ in AC-S19 once.
   keeping a destination parent folder that existed empty before the
   run, restart the extension host if step 2 stopped it, exit non-zero,
   and keep the error as the cause. The Set saved in step 2 stays open.
-- **AC-S16** When steps 4 and 5 do not complete within the timeout,
-  `awh live new` shall exit non-zero, keep the created Project folder,
-  leave the session running with an extension host started (so `awh
-  live status` shows what Live has open), and name what did not happen:
-  Live did not show the Set (most likely a "Save changes?" dialog for
-  the previous Set, `research.md` U6, which a person answers in Live;
-  `awh` does not), or the gateway did not attach for the new Set. The
-  pending Set path stays recorded, so the Set becomes savable once Live
-  shows it (AC-S4). On a cold start or relaunch whose Live had no PID
-  yet when the command timed out, the supervisor still records the
-  pending path once the PID is known; until then `awh live save` says
-  that Live is still starting with that Set, not AC-S7's message. The
-  60 s default also covers a cold start of Live when none was running,
-  whose length is open in the lifecycle spec.
+- **AC-S16** When steps 4 and 5 do not complete within the timeout, `awh
+  live new` shall exit non-zero, keep the created Project folder, leave
+  the session running with an extension host started (so `awh live
+  status` shows what Live has open), and name what did not happen: Live
+  did not show the Set (still loading, or a dialog in Live that a person
+  answers, `research.md` M17; a "Save changes?" for the previous Set
+  should not appear after its save, M15), or the gateway did not attach
+  for the new Set. The pending Set path stays recorded, so the Set
+  becomes savable once Live shows it (AC-S4). On a cold start or
+  relaunch whose Live had no PID yet when the command timed out, the
+  supervisor still records the pending path once the PID is known; until
+  then `awh live save` says that Live is still starting with that Set,
+  not AC-S7's message. The 60 s default also covers a cold start of Live
+  when none was running, whose length is open in the lifecycle spec.
 
 ### `awh live down --save`
 
@@ -376,7 +382,9 @@ Each of these is an obligation the design states and tests:
   supervisor runs detached or over SSH is unknown until U2.
 - Saving with Live behind another app works (M10). Saving with Live
   minimized, on another Space or with the screen locked is unmeasured
-  (U1, U3).
+  (U1, U3). AC-S2 never brings Live to the front, so if a press fails
+  there the save is not confirmed and fails as AC-S10 says, and a
+  person restores Live's window.
 - Menu titles are matched in English. Other UI languages fail as AC-S11
   says.
 - Samples from outside the Project folder are not collected (Collect
