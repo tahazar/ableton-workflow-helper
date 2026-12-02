@@ -343,6 +343,11 @@ class Supervisor {
   /** Stops a verified extension host an earlier session left (AC-13), and never a reused PID. */
   private async stopRecordedHost(previous: RunRecord): Promise<void> {
     const outcome = await stopExtensionsCli(previous.cli, previous.targetApp, this.t.stopGraceMs);
+    if (outcome === "lingering")
+      this.log(
+        "warn",
+        `the extension host the last session left (group ${previous.cli?.pid}) outlived SIGKILL`,
+      );
     if (outcome === "stopped")
       this.log(
         "info",
@@ -718,7 +723,15 @@ class Supervisor {
 
   private async stopHost(): Promise<void> {
     const cli = this.record.cli;
-    if (cli !== undefined) await stopExtensionsCli(cli, this.record.targetApp, this.t.stopGraceMs);
+    if (
+      cli !== undefined &&
+      (await stopExtensionsCli(cli, this.record.targetApp, this.t.stopGraceMs)) === "lingering"
+    ) {
+      this.log(
+        "warn",
+        `extensions-cli group ${cli.pid} outlived SIGKILL by ${this.t.stopGraceMs} ms; a port holder seen next may be its dying host`,
+      );
+    }
     this.cliChild = undefined;
     this.cliExit = undefined;
     delete this.record.cli;

@@ -126,7 +126,9 @@ function signalGroup(pgid: number, signal: NodeJS.Signals): void {
 
 /**
  * Stops the process group led by the recorded `extensions-cli`: SIGTERM,
- * then SIGKILL after `graceMs` if a member remains. A group is signalled
+ * then SIGKILL after `graceMs` if a member remains, and waits up to
+ * `graceMs` more for the group to go ("lingering" when it has not). A
+ * group is signalled
  * only while it holds the recorded `cli` (verified) or a target-app
  * Extension Host: POSIX does not reuse a PID while a process group with
  * that ID exists, so such a group is still the one that was started. When
@@ -137,7 +139,7 @@ export async function stopExtensionsCli(
   cli: Proc | undefined,
   targetApp: string,
   graceMs: number,
-): Promise<"stopped" | "nothing" | "reused"> {
+): Promise<"stopped" | "lingering" | "nothing" | "reused"> {
   if (cli === undefined) return "nothing";
   const cliVerified = await verify(cli);
   if (!cliVerified && pidExists(cli.pid)) return "reused";
@@ -154,7 +156,12 @@ export async function stopExtensionsCli(
     if ((await ours()).length === 0) return "stopped";
   }
   signalGroup(cli.pid, "SIGKILL");
-  return "stopped";
+  // Wait for the group to go, so the next poll does not find our dying
+  // host on the port and take it for another process. Bounded: a member
+  // stuck in the kernel can outlive SIGKILL.
+  const killDeadline = Date.now() + graceMs;
+  while ((await ours()).length > 0 && Date.now() < killDeadline) await sleep(50);
+  return (await ours()).length > 0 ? "lingering" : "stopped";
 }
 
 /**

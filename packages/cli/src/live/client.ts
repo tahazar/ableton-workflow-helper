@@ -881,7 +881,14 @@ async function downWithoutSupervisor(
     // With no supervisor left, a running host would serve a stale Set once Live exits (U2).
     if (record !== undefined) {
       await confirmLock(files, lock);
-      await stopExtensionsCli(record.cli, record.targetApp, opts.timings.stopGraceMs);
+      if (
+        (await stopExtensionsCli(record.cli, record.targetApp, opts.timings.stopGraceMs)) ===
+        "lingering"
+      ) {
+        io.stderr.write(
+          `warning: extensions-cli group ${record.cli?.pid} was sent SIGKILL and has not exited yet.\n`,
+        );
+      }
       if (record.host !== undefined) await stopProcess(record.host, opts.timings.stopGraceMs);
     }
     const holder = await portHolder(port);
