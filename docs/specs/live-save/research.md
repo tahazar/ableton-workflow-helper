@@ -307,7 +307,9 @@ version and date with each result.
 - **U14. Template from another Live version.** Open, in the beta, a copy
   of a Set saved by the newer Live 13 beta (if installed), and one saved
   by the older Suite. Record any dialog on opening and on the first save,
-  and whether it is visible through accessibility.
+  and whether it is visible through accessibility. Save one Set in the
+  Suite (12.3.6) and record its `Creator` header, to check that M9's
+  "last word" rule holds for a release build as well as the beta.
 
 ```citations
 - id: C1
