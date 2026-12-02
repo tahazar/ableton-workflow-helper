@@ -5,9 +5,9 @@ and names the criteria it moves toward passing. The acceptance tests in
 `packages/cli/test/live/` and `packages/core/test/` are written first and
 locked.
 
-- [x] 1. `gatewayPort(env)` in `@awh/core` (AC-31). Still open: the
-      extension's one-line change to use it, which waits on U11 (does the
-      extension see `AWH_PORT` in `process.env`)
+- [x] 1. `gatewayPort(env)` in `@awh/core` (AC-31), and the extension's
+      one-line change to use it once U11 confirmed the extension sees
+      `AWH_PORT` in `process.env`
 - [x] 2. Typed `pingGateway(port)` in `packages/cli/src/gateway-client.ts`,
       used by `awh ping` (rule 9)
 - [x] 3. `live/state.ts`: state directory, run record read and atomic
@@ -23,4 +23,4 @@ locked.
 - [x] 8. `awh live status` (AC-18 to AC-21)
 - [x] 9. `awh live down` (AC-22 to AC-27, AC-38)
 - [ ] 10. Typical Flows entry in the `awh` skill, and the Mac checks still
-      open: U7, U10, U11 (Definition of done)
+      open: U7, U10 (Definition of done). U11 answered 2026-12-02

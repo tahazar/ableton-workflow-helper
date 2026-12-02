@@ -154,6 +154,16 @@ directory.
   showed `comm` as a bare `node`,
   because its `#!/usr/bin/env node` line finds `node` on `PATH`.
 
+## Measured on the Mac, 2026-12-02
+
+- **U11.** The extension sees inherited variables in `process.env`. With
+  `extensions-cli run` started under `AWH_PORT=8799`, a temporary line
+  in `activate()` logged `[awh] U11 AWH_PORT=8799`. The gateway still
+  bound 8720, because `main.ts` passed `DEFAULT_GATEWAY_PORT`; it now
+  calls `gatewayPort(process.env)`. Under `extensions-cli`, the
+  extension's console output goes to the command's stdout, not to
+  `ExtensionHost.txt`.
+
 ## Conflicts with the acceptance criteria
 
 These were found against the first draft of the criteria, and the
@@ -196,11 +206,10 @@ resolves each one; its "Changes since the first draft" says how.
 - **U10.** What `osascript -e 'quit app "…"'` returns when run over SSH,
   where macOS may refuse Apple Events (`-1743`) (C26). Check: run the
   quit from an SSH session to the Mac with a throwaway Set open.
-- **U11.** Whether the extension's runtime exposes inherited variables as
-  `process.env` (C27). U8 saw `AWH_PORT`
-  in the Extension Host's environment with `ps eww`, not from inside the
-  extension. Check: log `process.env.AWH_PORT` once from the extension
-  in dev mode.
+  Tried 2026-12-02: `ssh -o BatchMode=yes localhost true` on the Mac
+  exits 255 with "Host key verification failed." Remote Login is on, but
+  `localhost` is not in `~/.ssh/known_hosts`, so the session never
+  reached key authentication, let alone the quit. Still open.
 
 ```citations
 - id: C1
