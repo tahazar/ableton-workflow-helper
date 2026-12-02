@@ -41,8 +41,9 @@ can do, the user can script.
 7. The user is the audition loop. You cannot hear the Set or press play
    (except through AWH Remote). After writing material, stop and let the
    user listen and react.
-8. If the gateway is unreachable, tell the user to check that Live is
-   running with the AWH extension loaded. Do not retry endlessly.
+8. If the gateway is unreachable, run `awh live status` to see which part
+   is down (Live, the supervisor, the gateway), and tell the user. Do not
+   retry endlessly.
 
 ## Commands
 
@@ -50,6 +51,10 @@ can do, the user can script.
 awh status [--json]            # Set summary: tempo/scale/tracks/clips/devices
 awh ops                        # list every raw gateway op
 awh call <op> --args '<json>'  # invoke any raw op (see `awh ops`)
+
+awh live up [--set <file>] [--require-remote]   # start Live + gateway, or report them up
+awh live status [--json] [--gateway-only]      # Live / supervisor / gateway / Remote states
+awh live down [--quit-live] [--force]          # quit a Live `up` launched, stop the gateway
 
 awh clip read  <clipPath>            # MIDI clip -> bar|beat notation
 awh clip write <clipPath> [file]     # notation (file or stdin) -> REPLACE notes
@@ -835,6 +840,27 @@ sig 4/4              # optional header (default 4/4)
   (pads are listed with their MIDI notes under the track's drumPads).
 
 ## Typical flows
+
+**Start or end a Live session without touching Live** ("open Live and get
+AWH ready", "is AWH up?", "shut it down"; also over SSH or from a script):
+1. `awh live status`: one line each for Live, the supervisor, the gateway
+   and the AWH Remote device. Exit 0 means the gateway is attached to the
+   running Live; anything else names the part that is not.
+2. `awh live up [--set <file.als>] [--require-remote]` launches Live (or
+   adopts the one already running), starts the gateway under a background
+   supervisor, and returns once it is attached. It starts nothing when the
+   session is already up. `--set` only works while Live is not running;
+   otherwise it fails and says to run `awh live down` first.
+3. When `up` times out, read its message: it names the part that did not
+   come up and the log to read. A start-up dialog in Live (crash recovery)
+   is the usual cause; ask the user to answer it. Never suggest `--force`
+   for a failed `up`.
+4. `awh live down` quits Live only if `up` launched it (`--quit-live` for a
+   Live the user opened), then stops the gateway. No command saves a Set
+   yet, so after any work Live stops on "save changes?" and `down` fails,
+   leaving everything running. Ask the user to save or answer the dialog;
+   use `down --force` only when the user agrees to lose unsaved changes
+   (Live then shows crash recovery on its next start).
 
 **Add a bassline to a track** (co-write):
 1. `awh status --json`: find the MIDI track, tempo, scale.
