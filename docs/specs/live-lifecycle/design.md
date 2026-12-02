@@ -152,8 +152,10 @@ different (AC-6).
 
 `extensions-cli run` loads the extension in its working directory
 (`docs/dev-loop.md` runs it from `packages/extension`). The CLI finds that
-directory from its own location: `packages/cli/dist/bin.js` →
-`packages/extension`, and fails before starting anything when
+directory from its own location, `packages/cli/dist/bin.js` →
+`packages/extension`, unless `AWH_EXTENSION_DIR` names another (an
+extension built elsewhere, or the tests' fake, since CI cannot build the
+extension without the SDK). It fails before starting anything when
 `manifest.json` or `dist/main.js` is missing there, naming the path and
 `pnpm build:extension`. `up` stores it in the record, so a session uses
 the checkout that started it. The storage and temp directories stay
@@ -306,8 +308,10 @@ socket file first.
   supervisor always waits for the PID to disappear.
 - **AppleScript timeout.** Every command needs a timeout of at least 5 s,
   checked before acting. `n` is the command timeout less 2 s. With
-  `--force` the command timeout must be at least 15 s, so `n` is at least
-  13 s and the request is still pending at the 10 s force point (AC-25).
+  `--force` the command timeout must exceed the force point by at least
+  5 s, so `n` exceeds it by at least 3 s and the request is still pending
+  when force fires (AC-25). With the default timings that is 15 s; with
+  `--timings`, the rule uses `forcePointMs`.
 - **Force.** SIGTERM to the verified Live PID, then wait for it to go
   (U6: under a second, also at the save dialog).
 
@@ -449,7 +453,7 @@ supervisor's, else a record with a verified process, win over
 ### `awh live up`
 
 Flags: `--live`, `--port`, `--timeout`, `--set`, `--require-remote`,
-`--remote-port`.
+`--remote-port`, `--remote-reply-port`.
 
 | Step | Condition | Outcome |
 | --- | --- | --- |
@@ -473,12 +477,15 @@ two `up` calls start two supervisors at once, the one that loses the lock
 exits (row 2), and both commands talk to the winner, which refuses
 the one whose `targetApp` or `port` differs from its own.
 
-Output: one line per component from the reply's snapshot (AC-7), the
-AC-16 message on failure, exit 0 only on `ok`.
+Output: one line per component from the reply's snapshot (AC-7), each
+starting with the component's name (`Live`, `Supervisor`, `Gateway`,
+`AWH Remote`) and then its AC-18 state; `status` prints the same lines.
+On failure, the AC-16 message goes to stderr. Exit 0 only on `ok`.
 
 ### `awh live status`
 
-Flags: `--json`, `--gateway-only`, `--port`, `--live`, `--remote-port`.
+Flags: `--json`, `--gateway-only`, `--port`, `--live`, `--remote-port`,
+`--remote-reply-port`.
 
 With `--gateway-only`: the gateway is `answers` or `down`, every other
 component `not checked`, plus the fixed caveat; exit 0 when it answers
@@ -503,7 +510,8 @@ remote: {state, version?}}`, using the state names above.
 
 Flags: `--quit-live`, `--force`, `--end-supervisor`, `--timeout`,
 `--live`, `--port`. Before the table: platform (AC-30), session values
-(AC-35), and `--force` with a timeout under 15 s fails (AC-25). Rows are
+(AC-35), and `--force` with a timeout too short for the force point
+fails (AC-25, "AppleScript timeout"). Rows are
 checked in order.
 
 | # | Supervisor | Live in record | Flags | Outcome |
@@ -541,8 +549,8 @@ the Mac, tagged `[live-lifecycle AC-n]`. Each test gets a temp dir with
 commands; `up` passes it to the supervisor it starts, and `down` uses it
 for its no-supervisor paths and the unresponsive limit. Nothing reads
 timings from the environment, so a stray variable cannot move the force
-point. With `--timings`, the 5 s and 15 s minimum command timeouts scale
-by the same factor. Test timings keep every threshold at least five poll durations:
+point. The `--force` minimum follows `forcePointMs` (see "AppleScript
+timeout"); the 5 s general minimum does not change. Test timings keep every threshold at least five poll durations:
 polling every 100 ms, backoff from 200 ms, force point 1 s, unresponsive
 after 1 s. The fakes are the process boundaries; everything under `live/`
 runs for real.
@@ -578,8 +586,10 @@ socket protocol's requests directly, to test the supervisor's own checks
 - `callGateway`'s `GET /ping` becomes a typed `pingGateway(port)` in
   `packages/cli/src/gateway-client.ts`, used by `awh ping` and `live/`
   (rule 9).
-- `remotePing` checks the Remote device, with `--remote-port` passed
-  through.
+- `remotePing` checks the Remote device, with `--remote-port` and
+  `--remote-reply-port` passed through. The reply port is fixed at 9721
+  in other commands; `awh live` takes it as a flag so parallel tests can
+  each use their own.
 - `createGatewayServer` and the fake bridge build the fake Extension Host.
 - `DEFAULT_GATEWAY_PORT` stays the default inside `gatewayPort`.
 
