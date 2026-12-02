@@ -16,7 +16,7 @@ check to run. Facts measured for the live-lifecycle spec
 (`docs/specs/live-lifecycle/research.md`, not yet on `main`) are
 repeated under "Measured on the Mac" so this document
 stands on its own. Before 2026-12-02 nothing here drove or quit Live;
-the live-save checks (M10 to M17) did, on throwaway Sets.
+the live-save checks (M10 to M20) did, on throwaway Sets.
 
 ## What exists and can be reused
 
@@ -283,6 +283,28 @@ permission.
   subrole `AXDialog`, no title and no buttons through accessibility. It
   reads `Save changes to "<Set>" before closing?` with Don't Save, Cancel
   and Save. A quit by name sent while it was up timed out with -1712.
+- **M18 (U2).** The same two `osascript` calls (an Automation-only
+  `get name of first process whose frontmost is true` of System Events,
+  and an Accessibility read of Finder's menu bar) worked from a shell
+  whose host app holds both grants, and from a child of that shell
+  detached with `nohup … &!`. Run as a launchd job (`launchctl submit`,
+  parent `launchd`), both timed out after their 10 s Apple-event timeout
+  with -1712 and no permission error code, which fits a consent prompt
+  waiting on screen. Which entry appeared in System Settings was not
+  checked. So a supervisor started from a terminal inherits that
+  terminal app's grants, and a launchd job needs its own.
+- **M19 (U14, Suite header).** A Set saved by Ableton Live 12 Suite
+  12.3.6 starts `<Ableton MajorVersion="5" MinorVersion="12.0_12300"
+  SchemaChangeCount="1" Creator="Ableton Live 12.3.6" Revision="…">`,
+  and the Suite's `CFBundleShortVersionString` is `12.3.6
+  (2026-02-24_3ba2aa8bc4)`, so M9's rule holds for a release build. The
+  Set was a copy of one saved by 12.3.2, opened with no dialog and saved
+  in place by the menu press.
+- **M20.** For about a minute after the Suite started on that Set,
+  System Events returned no windows for its process (`every window`
+  empty, `window 1` failing with -1719), though the window showed the
+  Set, `CGWindowListCopyWindowInfo` listed it titled `S`, and the menu
+  press worked. The cause is unknown (U15).
 
 ## Unverified
 
@@ -297,13 +319,10 @@ version and date with each result.
   "Save Live Set" of menu "File" of menu bar 1 of (first process whose
   unix id is <pid>)'`. Record whether the Set file is rewritten, whether
   Live comes to the front, and what `osascript` prints and returns.
-- **U2. Which app needs the permissions.** Run the U1 command (a) from
-  Terminal, (b) from a process detached from the terminal (`nohup …
-  &`, then close the window), (c) over SSH, (d) from a launchd user
-  agent. For each, record whether it works, the exact error text and
-  number when it does not (expected around -1719, -25211 or -1743), and
-  which entry appears in System Settings > Privacy & Security >
-  Accessibility and > Automation.
+- **U2. Which app needs the permissions.** Shell, detached child and
+  launchd job measured (M18). Left: over SSH, the error codes once a
+  prompt is denied, and which entry appears in System Settings >
+  Privacy & Security > Accessibility and > Automation.
 - **U3. Locked screen and sleep.** Repeat U1 with the screen locked, with
   the display asleep, and with another user switched in (if available).
 - **U4. How Live writes the file.** The inode changes on each save
@@ -343,9 +362,13 @@ version and date with each result.
 - **U14. Template from another Live version.** Open, in the beta, a copy
   of a Set saved by the newer Live 13 beta (if installed), and one saved
   by the older Suite. Record any dialog on opening and on the first save,
-  and whether it is visible through accessibility. Save one Set in the
-  Suite (12.3.6) and record its `Creator` header, to check that M9's
-  "last word" rule holds for a release build as well as the beta.
+  and whether it is visible through accessibility. The Suite's
+  `Creator` header is measured (M19).
+- **U15. Windows missing from System Events.** Repeat M20: start the
+  Suite and the beta on a Set, and read `every window` of each by PID
+  every few seconds for two minutes. Record when the main window
+  appears, and whether Spaces, full screen or which app is frontmost
+  changes it. AC-S4 cannot promote a pending path while it lasts.
 
 ```citations
 - id: C1
@@ -468,7 +491,7 @@ version and date with each result.
   source: file:docs/specs/live-save/research.md
   tier: 1
   quote: With Finder frontmost, pressing File > Save Live Set by
-  measured: Live 12.4.25b2, macOS 15.5, one Mac, 2026-12-02, throwaway Sets of about 250 KB in a temporary folder (live-save checks)
+  measured: Live 12.4.25b2 (M10 to M18) and 12.3.6 (M19, M20), macOS 15.5, one Mac, 2026-12-02, throwaway Sets of 60 to 250 KB in a temporary folder (live-save checks)
 - id: C19
   claim: Live keeps Undo and Crash recovery folders in its preferences folder.
   source: file:docs/specs/live-save/research.md

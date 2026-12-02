@@ -1,7 +1,7 @@
 # Requirements: save and new Set (`awh live save | new`, `down --save`)
 
 - Status: draft, 2026-12-01; revised after the measurements of
-  2026-12-02 (`research.md` M10 to M17). Needs owner approval before
+  2026-12-02 (`research.md` M10 to M20). Needs owner approval before
   design; what is still open is under "Open questions".
 - Research: `research.md` in this folder
 - Depends on: `docs/specs/live-lifecycle/` (draft, not yet on
@@ -378,8 +378,10 @@ Each of these is an obligation the design states and tests:
 ## Known limits
 
 - A person must grant Accessibility and Automation permission once, in
-  a logged-in macOS session. Which app receives the grant when the
-  supervisor runs detached or over SSH is unknown until U2.
+  a logged-in macOS session. A supervisor started from a terminal
+  inherits the terminal app's grants; a launchd job does not, and its
+  first query waits on a consent prompt until the press timeout
+  (M18). Over SSH is unmeasured (U2).
 - Saving with Live behind another app works (M10). Saving with Live
   minimized, on another Space or with the screen locked is unmeasured
   (U1, U3). AC-S2 never brings Live to the front, so if a press fails
@@ -446,12 +448,14 @@ files offline, Windows, non-English UI languages, and a save state in
 
 ## Open questions
 
-- Before approval: U2 (which app needs the permissions when the
-  supervisor runs detached, and the error codes when they are
-  missing) and the Suite `Creator` header in U14, which AC-S13's "last
-  word" rule rests on. U1, U5, U6, U7, U8 and U13 are measured (M10 to
-  M16).
-- During design: U3, U4, U9 to U12 and the rest of U14. AC-S12 starts
+- Measured: U1, U5, U6, U7, U8, U13 and the Suite `Creator` header
+  (M10 to M19), and U2 for a terminal, a detached child and a launchd
+  job (M18).
+- Before approval: whether U15 (the Suite's windows missing from
+  System Events for a minute after start, M20) needs a criterion. As
+  written, AC-S4 keeps the path pending, so `save` refuses rather than
+  guessing.
+- During design: U3, U4, U9 to U12, the rest of U2 and U14. AC-S12 starts
   a fresh extension host after every switch whatever U12 shows, and
   AC-S13 refuses templates from another Live version.
 - Whether a new Set switches inside the running Live or restarts Live
