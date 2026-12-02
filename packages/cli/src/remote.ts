@@ -62,6 +62,7 @@ export async function remotePing(opts: RemoteOscOpts = {}): Promise<string> {
     throw new Error(
       `${err.message} — requires the AWH Remote device loaded and listening on port ${port} ` +
         "(m4l/README.md)",
+      { cause: err },
     );
   });
   return pongArgs.length > 0 ? String(pongArgs[0]) : "";

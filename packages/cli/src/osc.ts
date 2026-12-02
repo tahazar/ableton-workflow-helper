@@ -127,6 +127,14 @@ export async function sendAndAwaitReply(params: {
   return reply.args;
 }
 
+/** Nothing answered within the timeout, as opposed to a socket that failed. */
+export class OscReplyTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OscReplyTimeoutError";
+  }
+}
+
 /**
  * Like `sendAndAwaitReply`, but resolves on the first reply whose address is
  * any of `matchAddresses` and also returns which one matched. remote.ts
@@ -147,7 +155,7 @@ export async function sendAndAwaitAnyReply(params: {
     return await new Promise<{ address: string; args: (string | number)[] }>((resolve, reject) => {
       const timer = setTimeout(() => {
         reject(
-          new Error(
+          new OscReplyTimeoutError(
             `no reply to ${address} (expected ${matchAddresses.join(" or ")} on port ${replyPort}) ` +
               `within ${timeoutMs} ms`,
           ),
