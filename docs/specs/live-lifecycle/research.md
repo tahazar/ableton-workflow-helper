@@ -39,7 +39,7 @@ is approved.
 
 - A child spawned with `detached: true` leads its own process group on
   macOS and Linux (C8). Signalling the group stops `extensions-cli` and
-  the Extension Host it spawned together (AC-8, AC-12).
+  the Extension Host it spawned together (AC-9, AC-13).
 - `unref()` lets `awh live up` exit while the supervisor keeps running
   (C9). The child's stdio must not be the terminal's, or it stays tied to
   it (C10). The design sends it to a log file.
@@ -159,6 +159,12 @@ resolves each one; its "Changes since the first draft" says how.
   (graphics, plug-in parameters, APC, Apple Silicon) and none for dialogs
   (C16). An undocumented option may exist; the design should not rely on
   one.
+
+- **U7.** Whether a template Set that the target Live has saved inside a
+  Project folder opens unchanged when Live starts with it (`open -a <app>
+  <file.als>` while Live is quit), so that `down` with no edits quits
+  without a dialog (C23). U3 measured an unchanged Set only when
+  switching Sets in a running Live.
 
 ```citations
 - id: C1
@@ -287,4 +293,7 @@ resolves each one; its "Changes since the first draft" says how.
   tier: 1
   quote: SIGTERM is a force quit, not a normal one.
   measured: Live 12.4.25b2 and 12.3.5, macOS 15.5, 2026-12-01
+- id: C23
+  claim: A template saved by the target Live in a Project folder opens unchanged on a cold start.
+  status: unverified
 ```
