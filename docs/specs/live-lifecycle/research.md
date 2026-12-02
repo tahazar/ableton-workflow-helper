@@ -163,6 +163,25 @@ directory.
   calls `gatewayPort(process.env)`. Under `extensions-cli`, the
   extension's console output goes to the command's stdout, not to
   `ExtensionHost.txt`.
+- **U7.** A template saved by the target Live inside its Project folder
+  still asks to save at a cold start, with no edits, and the extension
+  is not the cause. Set A (created by 12.4.25b2) was copied to a scratch
+  Project folder and opened twice on 12.4.25b2. With the extension
+  (`awh live up --set`), `awh live down` waited on "Save changes to "A"
+  before closing?" until Don't Save was clicked, then exited 0 after
+  27 s. Without it (`open -a`, then an `osascript` quit with a 30 s
+  timeout), the same dialog held the quit until Don't Save. Live's
+  `Log.txt` names nothing that marked the Set changed, and the `.als`
+  stayed byte-identical. So the Known limits assumption stands: every
+  session ends on the save dialog until saving exists.
+- **End to end.** On the same machine, `awh live up` with Live quit
+  exited 0 after 16 s; the gateway attached about 14 s after the launch.
+  `awh live status` took 1.1 s and `awh ping` 0.1 s. `awh live down`
+  on the default Untitled Set waited on its save dialog and exited 0
+  once Don't Save was clicked. One idle poll logged `lsof -nP
+  -iTCP:8720 -sTCP:LISTEN -Fp` overrunning its 1000 ms probe timeout;
+  the next poll succeeded.
+
 
 ## Conflicts with the acceptance criteria
 
@@ -194,15 +213,6 @@ resolves each one; its "Changes since the first draft" says how.
   (C16). An undocumented option may exist; the design should not rely on
   one.
 
-- **U7.** Whether a template Set that the target Live has saved inside a
-  Project folder opens unchanged when Live starts with it, so that `down`
-  with no edits quits without a dialog (C23). One run says no, cause
-  unknown: Set A, saved by 12.4.25b2 inside its Project folder, opened
-  at a cold start, had the extension attached, received no edits, and
-  still asked to save at quit. U3's unchanged switch had no extension
-  attached and Live already running, so either the cold start or the
-  extension may mark the Set changed. Check both apart before relying on
-  the workaround.
 - **U10.** What `osascript -e 'quit app "…"'` returns when run over SSH,
   where macOS may refuse Apple Events (`-1743`) (C26). Check: run the
   quit from an SSH session to the Mac with a throwaway Set open.
@@ -339,8 +349,11 @@ resolves each one; its "Changes since the first draft" says how.
   quote: SIGTERM is a force quit, not a normal one.
   measured: Live 12.4.25b2 and 12.3.5, macOS 15.5, 2026-12-01
 - id: C23
-  claim: A template saved by the target Live in a Project folder opens unchanged on a cold start.
-  status: unverified
+  claim: A template saved by the target Live in a Project folder still asks to save at a cold start, with or without the extension.
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: stayed byte-identical. So the Known limits assumption stands
+  measured: Live 12.4.25b2, 2026-12-02
 - id: C24
   claim: The Extension Host inherits the environment extensions-cli run is started with.
   source: file:docs/specs/live-lifecycle/research.md
@@ -358,7 +371,10 @@ resolves each one; its "Changes since the first draft" says how.
   status: unverified
 - id: C27
   claim: The extension can read AWH_PORT from process.env.
-  status: unverified
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: in `activate()` logged `[awh] U11 AWH_PORT=8799`
+  measured: Live 12.4.25b2, 2026-12-02
 - id: C28
   claim: A start-up dialog stops the extension from connecting and appears in Log.txt as a Message Box line.
   source: file:docs/specs/live-lifecycle/research.md

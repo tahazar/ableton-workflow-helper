@@ -23,4 +23,6 @@ locked.
 - [x] 8. `awh live status` (AC-18 to AC-21)
 - [x] 9. `awh live down` (AC-22 to AC-27, AC-38)
 - [ ] 10. Typical Flows entry in the `awh` skill, and the Mac checks still
-      open: U7, U10 (Definition of done). U11 answered 2026-12-02
+      open: U7, U10 (Definition of done). U11 and U7 answered and the
+      skill entry written 2026-12-02; U10 still open (`ssh localhost`
+      fails on the host key before reaching the quit)
