@@ -27,7 +27,7 @@ is approved.
   boundaries.
 - **State between runs.** `readStateFile` already reads a JSON file between
   runs, warns on a corrupt one, and keeps the cause on a read failure (C5).
-  AC-12 is its documented behavior.
+  AC-32 is its documented behavior.
 - **Dev-mode activation.** The verified way to load the extension is
   `extensions-cli run` from `packages/extension` with Developer Mode on. A
   packaged `.ablx` installs but never starts (C6).

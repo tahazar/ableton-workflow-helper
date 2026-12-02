@@ -40,9 +40,10 @@ every other mode depends on. Later features, each with its own spec:
 
 macOS, one Live application running at a time (Live 12 beta with
 Developer Mode on; whether an extension reaches the right one of two
-running Lives is unmeasured, `research.md`, U6), the gateway extension run through `extensions-cli run`
-(the packaged `.ablx` still never starts; `docs/dev-loop.md`, M0
-checklist), and the AWH Remote device optional.
+running Lives is unmeasured, `research.md`, U6), the gateway extension
+run through `extensions-cli run` (the packaged `.ablx` still never
+starts; `docs/dev-loop.md`, M0 checklist), and the AWH Remote device
+optional.
 
 ## Terms
 
@@ -56,23 +57,30 @@ checklist), and the AWH Remote device optional.
   up` starts. While it runs it is the only process that launches or quits
   Live, starts or stops the extension host, or writes the run record.
   `awh live up`, `down` and `status` send it requests, and it handles them
-  one at a time.
+  one at a time. It records the target app and gateway port it was
+  started with.
 - **Session.** The supervisor's lifetime, and the Live and extension host
   it watches.
 - **Run record.** A file the supervisor writes, so that a later command
   can find and clean up a session whose supervisor has died. It holds
   the PID, executable path and start time of the supervisor,
-  `extensions-cli`, the Extension Host and Live, and whether the session
-  launched that Live.
+  `extensions-cli`, the Extension Host and Live, whether the session
+  launched that Live, and the session's target app and gateway port.
 - **Verified.** A recorded process is verified when its PID is alive and
   its executable path and start time match the record. A recorded process
   that is not verified is treated as not recorded, so a reused PID is
   never signalled.
 - **Attached.** The gateway answers `GET /ping` with the SDK bridge, the
   process holding the gateway port is the session's Extension Host, and
-  that Extension Host started no earlier than the session's current Live.
-  A host that connected to an earlier Live serves that Live's Set
-  (`research.md`, U2).
+  that Extension Host started no earlier than the session's current Live,
+  and no Live from another app is running. A host that connected to an
+  earlier Live serves that Live's Set (`research.md`, U2), and with two
+  Lives running nothing shows which one the host reached (U6).
+- **Launched.** The session launched a Live when no target-app Live was
+  running as the supervisor ran `open`, and exactly one appeared after
+  it. Any other Live, including one a person opened in between, is
+  recorded as not launched. `open` returns no PID, so this is the only
+  safe inference.
 
 ## Acceptance criteria
 
@@ -98,22 +106,32 @@ checklist), and the AWH Remote device optional.
   launch starts while it runs, the supervisor shall record that the
   session did not launch it, and start an extension host for it as in
   AC-2.
-- **AC-6** The supervisor shall keep running until `awh live down` stops
-  it. When it finds the run record corrupt or missing, it shall rewrite
-  it within 5 s.
+- **AC-6** The supervisor shall never exit on its own; only `awh live
+  down` ends it. When it finds the run record corrupt or missing, it
+  shall rewrite it within 5 s.
+- **AC-6a** A command that acts on recorded processes while no supervisor
+  runs (AC-13, AC-27) shall first take the supervisor lock (AC-1) and
+  hold it until done, so no supervisor starts in the meantime. A command
+  that finds the lock held by a verified process waits for it, within its
+  own timeout, then exits non-zero naming the holder.
+- **AC-6b** When a command's target app or gateway port differs from the
+  running supervisor's, the command shall act on nothing, exit non-zero,
+  and name both values.
 
 ### `awh live up`
 
 `awh live up` makes its checks in this order and stops at the first that
 decides the outcome: platform (AC-30), target app (AC-28),
-`extensions-cli` (AC-29), an attached session (AC-9), a Live from another
-app (AC-12), `--set` with Live running (AC-11), the gateway port (AC-13,
-AC-14), then the session state (AC-7, AC-8, AC-10).
+`extensions-cli` (AC-29), the running supervisor's target app and port
+(AC-6b), a Live from another app (AC-12), an attached session (AC-9),
+`--set` with Live running (AC-11), the gateway port (AC-13, AC-14), then
+the session state (AC-7, AC-8, AC-10).
 
 - **AC-7** When no Live is running, `awh live up` shall have the
   supervisor (started if none runs) launch the target app, opening `--set
-  <file.als>` when given and Live's default Set otherwise, and record that
-  the session launched that Live. It shall exit 0 once the gateway is
+  <file.als>` when given and Live's default Set otherwise, and record
+  whether the session launched that Live (Terms, "Launched"). It shall
+  exit 0 once the gateway is
   attached, printing one line each for Live, the supervisor, the gateway
   and the AWH Remote device (`absent` when the device does not answer).
 - **AC-8** When Live from the target app is running and no supervisor
@@ -123,9 +141,8 @@ AC-14), then the session state (AC-7, AC-8, AC-10).
   not launched otherwise.
 - **AC-9** When the gateway is attached, `--set` is not given, and either
   `--require-remote` is not given or the AWH Remote device answers, `awh
-  live up` shall start nothing, report each component as already up, and
-  exit 0. When a Live from another app is also running, it shall warn and
-  name it.
+  live up` shall start nothing, report each component's state as in
+  AC-18, and exit 0.
 - **AC-10** When a supervisor runs, Live from the target app is running,
   and the gateway is not attached (or `--require-remote` is given and the
   Remote device is silent), `awh live up` shall wait for them, within the
@@ -134,9 +151,10 @@ AC-14), then the session state (AC-7, AC-8, AC-10).
   open nothing, exit non-zero, and say to run `awh live down` first.
   Opening a Set in a running Live can stop on a "save changes?" dialog
   while `open` reports success (`research.md`, U3).
-- **AC-12** When no session is attached and a Live process from an app
-  other than the target app is running, `awh live up` shall start
-  nothing, exit non-zero, and name that process (see Scope).
+- **AC-12** When a Live process from an app other than the target app is
+  running, `awh live up` shall start nothing, exit non-zero, and name that
+  process, even when a session is running: the gateway cannot then be
+  shown to reach the target Live (Terms, "Attached").
 - **AC-13** When no supervisor runs and the gateway port is held by a
   verified Extension Host from the run record, `awh live up` shall stop
   that extension host and continue.
@@ -149,11 +167,14 @@ AC-14), then the session state (AC-7, AC-8, AC-10).
   that did not come up and the log to read (`ExtensionHost.txt` and the
   supervisor's log for the gateway). The supervisor and Live keep
   running and the supervisor keeps retrying.
-- **AC-16** The message in AC-15 shall say that a start-up dialog such as
-  crash recovery is the likeliest cause, to answer it in Live and check
-  with `awh live status`, and that `awh live down` ends the session. It
-  shall not suggest `--force`, which would discard work that crash
-  recovery offers to restore (`research.md`, U6).
+- **AC-16** The message in AC-15 shall follow the failed component's
+  AC-18 state: for a `blocked` gateway, name the port holder; for a
+  silent Remote device, say to check the device in the Set; otherwise say
+  that a start-up dialog such as crash recovery is the likeliest cause
+  and to answer it in Live. Each message says to check with `awh live
+  status` and that `awh live down` ends the session, and none suggests
+  `--force`, which would discard work that crash recovery offers to
+  restore (`research.md`, U6).
 - **AC-17** Without `--require-remote`, a silent Remote device is reported
   as `absent` and is not an error.
 
@@ -165,15 +186,18 @@ AC-14), then the session state (AC-7, AC-8, AC-10).
 
   | Component | States |
   | --- | --- |
-  | Live | `up` (the session's Live), `unverified` (a target-app Live runs, but no session verifies it), `down` |
-  | Supervisor | `up`, `down` |
-  | Gateway | `up` (attached), `stale` (answers, a supervisor runs, not attached), `blocked` (another process holds the port while a supervisor runs), `unverified` (answers, no supervisor runs), `down` |
+  | Live | `up` (the session's Live), `unverified` (a target-app Live runs, but no session verifies it), `other app` (a Live from another app runs; named), `down` |
+  | Supervisor | `up`, `dead` (none runs, but the run record names verified processes that `awh live down` would clean up), `down` |
+  | Gateway | `up` (attached), `blocked` (a supervisor runs and the port holder is not its Extension Host), `stale` (a supervisor runs, its Extension Host holds the port and answers, not attached), `unverified` (answers, no supervisor runs), `held` (a process holds the port but does not answer `/ping`; named), `down` |
   | AWH Remote | `up`, `absent` |
 
+  The gateway takes the first state in that row that applies, from `up`
+  to `down`.
+
 - **AC-19** `awh live status` shall exit 0 only when the gateway is `up`.
-- **AC-20** When the gateway reports the fake bridge (`awh serve-fake`),
-  `awh live status` shall report it as `up (fake)`, report the other
-  components as `not checked`, and exit 0.
+- **AC-20** When no supervisor runs and the gateway reports the fake
+  bridge (`awh serve-fake`), `awh live status` shall report it as `up
+  (fake)`, report the other components as `not checked`, and exit 0.
 - **AC-21** With `--gateway-only`, `awh live status` shall check only
   whether the gateway answers at the gateway port, report it as
   `answers` or `down` and the other components as `not checked`, always
@@ -201,21 +225,25 @@ AC-14), then the session state (AC-7, AC-8, AC-10).
   stop the extension host and exit, leave any Live running, and `awh live
   down` exits 0.
 - **AC-25** `--force` changes only how a Live that AC-22 would quit is
-  ended. After a normal quit that has not finished within 10 s (an
-  unchanged Set took 4 s, `research.md`, U4), the supervisor shall end
-  Live without waiting on any dialog. A quit cancelled in Live is never
-  forced: AC-23 applies.
+  ended. When the normal quit has not finished 10 s after it was asked
+  for (an unchanged Set took 4 s, `research.md`, U4), the supervisor
+  shall end Live without waiting on any dialog, whether or not the quit
+  request has returned. A quit cancelled in Live before then is never
+  forced: AC-23 applies. `--force` with a timeout of 10 s or less fails
+  before acting and says why.
 - **AC-26** The help text for `--force` shall say that unsaved changes are
   lost and that a Live ended this way shows a crash-recovery dialog on its
   next start (`research.md`, U6).
 - **AC-27** When no supervisor runs, `awh live down` shall act only on
   verified processes from the run record: stop a verified extension host,
   and treat a verified Live as AC-22 to AC-25 describe, doing the
-  supervisor's part itself. With no verified Live it shall refuse
-  `--quit-live` and `--force` and say so. It never acts on a process found
-  by the name "Live" alone. It exits 0 when nothing then holds the
-  gateway port, and otherwise exits non-zero and prints the holder's PID
-  and command line.
+  supervisor's part itself, under the supervisor lock (AC-6a). When that
+  quit times out or is cancelled, it shall leave Live and the extension
+  host running, exit non-zero, and say which happened. With no verified
+  Live it shall refuse `--quit-live` and `--force` and say so. It never
+  acts on a process found by the name "Live" alone. It exits 0 when
+  nothing then holds the gateway port, and otherwise exits non-zero and
+  prints the holder's PID and command line.
 
 ### All commands
 
@@ -271,7 +299,8 @@ Each of these is an obligation the design states and tests:
 The repository's rules for a new `awh` command (`.groundwork/project-rules.md`,
 rule 9): a Typical Flows entry in the `awh` skill, a negative-control test
 for each command, and an answer for the occupied-but-empty case (Live
-running with no gateway: AC-8 without `--set`, AC-11 with it).
+running with no gateway: without `--set`, AC-8 when no supervisor runs
+and AC-10 when one does; AC-11 with `--set`).
 
 Tests fake only process boundaries, as executables on `PATH` or at the
 target-app path, and run on a free port through `AWH_PORT` (AC-31):
@@ -300,7 +329,7 @@ reviews replaced the criteria, so numbers changed.
   stops the host when Live exits (AC-1 to AC-6). The host otherwise
   serves a stale Set (U2), and the SDK gives the extension no way to see
   Live's PID. One actor removes races between commands and the
-  supervisor.
+  supervisor, and a command that acts without one holds its lock (AC-6a).
 - Processes are identified by PID, path and start time (Terms,
   "Verified"), never by name.
 - `down` quits only a Live the session launched, or with `--quit-live`
