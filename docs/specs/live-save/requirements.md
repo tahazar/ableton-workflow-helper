@@ -67,10 +67,12 @@ in AC-S19 once.
   Set without `.als` and the name of its Project folder (the exact
   format is `research.md`, U7; if U7 finds the title shows less, this
   term and the same-name refusal in AC-S13 are revised before
-  approval). Names are compared after NFC normalization and Unicode
-  case folding, as APFS compares file names by default; on a
-  case-sensitive volume this refuses more than it needs to, which is
-  the safe side.
+  approval). Names are compared after NFC normalization and full
+  Unicode case folding (so `ß` matches `ss`), as APFS compares file
+  names by default. On a case-sensitive volume this makes AC-S13
+  refuse more than it needs to, and lets AC-S4 promote a pending path
+  whose names differ only in case from the title's; AC-S13 rules out
+  the second for any Set `awh` opens.
 - **Unchanged check.** Reading the main window to see whether Live
   counts the Set as changed. It needs the signal U7 looks for; if U7
   finds none, AC-S9, AC-S11 and AC-S11a are revised before approval.
@@ -95,8 +97,8 @@ in AC-S19 once.
   the press timeout fails before acting and says why, as lifecycle AC-25
   does for `--force`.
 - **Save confirmed.** Either the unchanged check showed the Set as
-  unchanged before any press while the file at the Set path exists,
-  or, after a menu press, the Set file
+  unchanged before any press and the file at the Set path existed
+  when that check was made, or, after a menu press, the Set file
   itself differs from its state just before the press (inode, size,
   mtime or content hash) and gunzips completely to a document whose
   root element is closed. A new `Backup/` entry alone does not count:
@@ -167,13 +169,18 @@ in AC-S19 once.
   the same verified Live keeps both. Nothing else changes them; in
   particular `awh live status` never does.
   When a denied read clears the pending path (here or in AC-S5), the
-  run record keeps that path as unreadable, until the next pending
-  path is recorded or a Live is adopted, so AC-S7 can name it.
-- **AC-S5** When `awh live up --set` cannot read the main window
-  (permission denied, or the query timed out), it still comes up as
-  lifecycle AC-7 says, records no pending Set path (but records the
-  path as unreadable, AC-S4), and warns that the Set cannot be saved,
-  wording the cause as AC-S19 does.
+  run record keeps that path as unreadable, with the same PID and
+  start time, so AC-S7 can name it. The supervisor clears the
+  unreadable path under the same rules as the other two, and when it
+  records a new pending path. A read that times out is not a denied
+  read: the supervisor keeps reading.
+- **AC-S5** When `awh live up --set` finds the main window cannot be
+  read for lack of permission, it still comes up as lifecycle AC-7
+  says, the pending Set path is cleared and kept as unreadable as
+  AC-S4 says, and it warns that the Set cannot be saved, wording the
+  cause as AC-S19 does. When the read only timed out, it comes up the
+  same way, warns that the title could not be read yet, and the
+  supervisor keeps reading (AC-S4).
 - **AC-S6** Each `osascript` call shall run with the press timeout. When
   it times out, the command reports it as AC-S10 or AC-S19 says. While a
   request is being handled the supervisor answers `status` at once (as
@@ -282,10 +289,12 @@ in AC-S19 once.
     title could not tell them apart (AC-S4);
   - the template has no `Creator` header, or its last word (for
     example `12.4.25b2` in `Ableton Live 12.4.25b2`) is not exactly the
-    target Live's version: the running Live's when one runs (how it is
-    read is a design obligation), otherwise the first word of the
-    app's `CFBundleShortVersionString`, for example `12.4.25b2` (both
-    formats in `research.md`, M9; a Suite header is checked in U14).
+    version of the Live that will open `<dest.als>`: the running
+    Live's when Sets switch inside it (how that is read is a design
+    obligation), otherwise, on a cold start or the relaunch route, the
+    first word of the app's `CFBundleShortVersionString`, for example
+    `12.4.25b2` (both formats in `research.md`, M9; a Suite header is
+    checked in U14).
     A newer Live's file is refused by an older Live (research, C20),
     and an older one's may raise a version dialog on its first save
     (U11, U14). So every Live update needs the template saved again,
@@ -308,8 +317,12 @@ in AC-S19 once.
   the previous Set, `research.md` U6, which a person answers in Live;
   `awh` does not), or the gateway did not attach for the new Set. The
   pending Set path stays recorded, so the Set becomes savable once Live
-  shows it (AC-S4). The 60 s default also covers a cold start of Live
-  when none was running, whose length is open in the lifecycle spec.
+  shows it (AC-S4). On a cold start or relaunch whose Live had no PID
+  yet when the command timed out, the supervisor still records the
+  pending path once the PID is known; until then `awh live save` says
+  that Live is still starting with that Set, not AC-S7's message. The
+  60 s default also covers a cold start of Live when none was running,
+  whose length is open in the lifecycle spec.
 
 ### `awh live down --save`
 
@@ -357,9 +370,9 @@ Each of these is an obligation the design states and tests:
   still writing (U4).
 - Whether a new Set switches inside the running Live or restarts Live
   (U6, U12).
-- How the template's `Creator` and the target app's version are read
-  (AC-S13), reusing `ungzipAlc`, and what happens when Live was updated
-  on disk while running, so the running Live is older than its
+- How the template's `Creator` and the version of the Live that will
+  open the new Set are read (AC-S13), reusing `ungzipAlc`, including
+  a running Live that was updated on disk, so it is older than its
   `Info.plist`.
 
 ## Known limits
@@ -416,7 +429,10 @@ see a real Live:
 - tests of AC-S15 with and without a pre-existing empty destination
   folder, and of AC-S12 step 3 with a read-only (`0444`) template, a
   read-only (`0555`) template folder and a locked (`chflags uchg`)
-  template;
+  template, plus a fake file system call that leaves `<dest.als>`
+  read-only, for the failure branch of step 3's writability check;
+- a fake running-Live version that differs from `Info.plist`, for
+  AC-S13 on both the switch and the relaunch route;
 - a fake `osascript` mode that denies permission after a given number
   of reads, for AC-S4's denied read after AC-S6a's query succeeded;
 - real files for templates and destinations in a temporary directory.
@@ -433,10 +449,11 @@ files offline, Windows, non-English UI languages, and a save state in
 - Measure before approval (`research.md`): U1 (background press), U2
   (permission attribution and error codes), U5 (hand-made Project
   folder), U6 (unchanged after save), U7 (window title and changed
-  state), U8 (menu titles) and U13 (Save on an unchanged Set). U3, U4,
-  U9 to U12 and U14 can follow during design: AC-S12 starts a fresh
-  extension host after every switch whatever U12 shows, and AC-S13
-  refuses templates from another Live version.
+  state), U8 (menu titles), U13 (Save on an unchanged Set) and the
+  Suite `Creator` header in U14, which AC-S13's "last word" rule rests
+  on. U3, U4, U9 to U12 and the rest of U14 can follow during design:
+  AC-S12 starts a fresh extension host after every switch whatever U12
+  shows, and AC-S13 refuses templates from another Live version.
 - Whether a new Set switches inside the running Live or restarts Live
   (research, "Restart per Set"). Switching is faster; a restart avoids
   U12. Both routes, and `down --save`, need U6 to show that a saved Set
