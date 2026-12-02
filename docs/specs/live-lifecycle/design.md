@@ -18,7 +18,7 @@ awh live up/status/down ──(Unix socket, JSON lines)──▶ supervisor ─�
         └──────────── run record, lock, log (state dir) ◀──┘
 ```
 
-One new module directory, `packages/cli/src/live/`, two small changes in
+One new module directory, `packages/cli/src/live/`, one function in
 `@awh/core`, and one line in the extension:
 
 | File | Holds |
@@ -31,7 +31,6 @@ One new module directory, `packages/cli/src/live/`, two small changes in
 | `live/client.ts` | Commands' side: find or start the supervisor, send requests, the no-supervisor paths |
 | `live/commands.ts` | `awh live up | status | down` registration, output, exit codes |
 | `core/src/bridge/port.ts` | `gatewayPort(env)`: `AWH_PORT` or 8720 (AC-31) |
-| `core/src/bridge/server.ts` | `/ping` also returns `pid: process.pid` |
 
 The supervisor runs as `awh live supervise`, a hidden subcommand, so it is
 the same executable as the CLI and needs no separate install.
@@ -123,22 +122,32 @@ one finished.
   none, a TCP connect to the port decides: refused means free, accepted
   means an unidentified holder, reported as such.
 - **Extension Host.** Its executable is
-  `<app>/Contents/Helpers/ExtensionHost/node` (`research.md`, U1 run),
-  and the one that matters is the one answering `/ping`: its reply
-  carries its PID.
+  `<app>/Contents/Helpers/ExtensionHost/node` (`research.md`, U1 run).
+  Whether its parent is `extensions-cli` is open (U9), so the design does
+  not rely on ancestry (see "Accepting the host").
+- **Paths.** `targetApp` is resolved with `realpath` when it is read, so a
+  symlinked `--live` path compares equal to what `ps` reports.
 
 `ps` and `lsof` are reached through `PATH`, so tests can replace them.
 
-## Attached, proven on every poll
+## Accepting the host, and attached on every poll
 
-`/ping` returns the gateway process's own PID. The gateway is attached
-when `/ping` answers with kind `sdk`, its `pid` equals `record.host.pid`,
-`record.host` verifies, `record.host.forLive` equals `record.live`, that
-Live verifies, and no other-app Live runs. A host left over from an
-earlier session that still holds the port answers with its own PID, so
-it can never pass for the new one (U2). No timestamp comparison is
-needed: the supervisor starts a host only after it has seen the Live it
-records in `forLive`.
+The supervisor accepts a process as the session's Extension Host when
+`lsof` names it as the gateway port's listener, its executable is the
+target app's `Contents/Helpers/ExtensionHost/node`, and it started at or
+after the recorded `cli.startTime`. Only then is `host` written, with
+`forLive` set to the Live the `cli` was started for. A host left over
+from an earlier session, or one a person started earlier by hand,
+started before this `cli` and is never accepted, and is never signalled
+(U2). This rests on `lsof` and `ps`, not on anything the extension
+reports, so it does not depend on U11.
+
+The gateway is attached when `/ping` answers with kind `sdk`, the port's
+listener is `record.host` and verifies, `record.host.forLive` equals
+`record.live`, that Live verifies, and no other-app Live runs. `forLive`
+replaces the requirements' "started no earlier than the session's
+current Live": the supervisor starts a `cli` only after it has seen the
+Live it records, so the order holds by construction.
 
 ## The lock (AC-1, AC-34)
 
@@ -148,8 +157,8 @@ Node has no `flock`, so the lock is a file whose content is checked.
    `supervisor.lock.<nonce>.tmp`, `link` it to `supervisor.lock`, remove
    the temp file. `link` fails with `EEXIST` when the lock exists, so the
    lock never exists without its content.
-2. **Held.** On `EEXIST`, read the lock. If its holder verifies, it is
-   held: a supervisor holder means "a supervisor runs"; a command holder
+2. **Held.** On `EEXIST`, read the lock. If it carries the caller's own
+   nonce, the caller holds it. If its holder verifies, it is held: a supervisor holder means "a supervisor runs"; a command holder
    means wait for it, within the caller's timeout (AC-34).
 3. **Stale.** If its holder does not verify, `rename` the lock to
    `supervisor.lock.<own nonce>.stale` and read the moved file. When its
@@ -167,7 +176,8 @@ Node has no `flock`, so the lock is a file whose content is checked.
    either acts.
 
 A supervisor holds the lock for its whole life. A command takes it only
-for `down`'s no-supervisor rows (AC-27) and releases it before exiting.
+for `down`'s no-supervisor rows (AC-27), confirms it still holds it
+before each signal or quit, and releases it before exiting.
 
 ## Control channel
 
@@ -177,8 +187,11 @@ object per line each way.
 | Request | Reply |
 | --- | --- |
 | `{"op":"status"}` | `{"status": Snapshot}`, served at once even while a `down` runs |
-| `{"op":"up", set?, requireRemote, remotePort, timeoutMs}` | `{"result": {ok, components, error?}}` |
-| `{"op":"down", quitLive, force, timeoutMs}` | `{"result": {ok, liveEnded, error?}}` |
+| `{"op":"up", targetApp, port, set?, requireRemote, remotePort, timeoutMs}` | `{"result": {ok, components, error?}}` |
+| `{"op":"down", targetApp, port, quitLive, force, timeoutMs}` | `{"result": {ok, liveEnded, error?}}` |
+
+The supervisor refuses an `up` or `down` whose `targetApp` or `port`
+differs from its own, naming both (AC-35, AC-36).
 
 `status` is answered from the current snapshot, with `busy: "down"` while
 a `down` runs (AC-37). `up` requests do not block each other: each waits
@@ -196,7 +209,8 @@ meets the ending supervisor.
 
 A socket file whose supervisor is gone refuses connections; the lock
 decides whether a supervisor runs, never the socket's existence. A new
-supervisor removes a stale socket file before listening.
+supervisor listens only after it holds the lock, and removes a stale
+socket file first.
 
 ## Live control (`live-app.ts`)
 
@@ -218,7 +232,8 @@ supervisor removes a stale socket file before listening.
   an SSH session may hit; unmeasured, U10) is a failure naming the number
   and `osascript`. Exit 0 does not prove a normal exit (U6), so the
   supervisor always waits for the PID to disappear.
-- **AppleScript timeout.** `n` is the command timeout less 2 s. With
+- **AppleScript timeout.** Every command needs a timeout of at least 5 s,
+  checked before acting. `n` is the command timeout less 2 s. With
   `--force` the command timeout must be at least 15 s, so `n` is at least
   13 s and the request is still pending at the 10 s force point (AC-25).
 - **Force.** SIGTERM to the verified Live PID, then wait for it to go
@@ -231,9 +246,8 @@ supervisor removes a stale socket file before listening.
   set to `record.extensionDir`, `detached: true` (it leads its own process
   group, C8), stdio to `supervisor.log`, and `AWH_PORT=<port>` in its
   environment (U8). Write `cli` to the record at once, so a crash before
-  the host is found leaves `cli` recorded and stoppable (AC-13, AC-27).
-  Write `host` (with `forLive`) when `/ping` first answers with a `pid`
-  whose identity verifies as the Extension Host executable.
+  the host is accepted leaves `cli` recorded and stoppable (AC-13,
+  AC-27). Write `host` when it is accepted (see above).
 - **Stop.** When `cli` verifies, SIGTERM its process group (whose ID is
   `cli.pid`, as group leader); otherwise SIGTERM the verified `host` PID
   only. After 2.5 s, SIGKILL whatever of those still verifies. Then
@@ -248,8 +262,9 @@ supervisor removes a stale socket file before listening.
 of `DEFAULT_GATEWAY_PORT`. `gatewayPort` lives in `@awh/core` beside
 `DEFAULT_GATEWAY_PORT` and is tested there (AC-31). U8 showed `AWH_PORT`
 in the Extension Host's environment; whether the extension's runtime
-exposes it, and `process.pid`, is U11, checked by logging both once in
-dev mode before the tests for AC-31 and "Attached" are written.
+exposes it as `process.env` is U11, checked by logging it once in dev
+mode before AC-31's test is written. Until then AC-31 is blocked, and
+sessions use 8720.
 
 ## Supervisor state machine
 
@@ -280,35 +295,41 @@ host".
 | --- | --- | --- | --- | --- |
 | 1 | any | lock names another verified holder | stop every process it spawned; exit | end |
 | 2 | start | lock held by a verified supervisor | exit | end |
-| 3 | start | lock held by a verified command | wait, within `timeoutMs` | start |
-| 4 | start | adopted target Live found | record `live` (`launched` kept if it is the record's verified Live, else false); stop every verified `cli` and `host` in the record (AC-13); start host | `connecting` |
-| 5 | start | no target Live | stop every verified `cli` and `host` in the record | `noLive` |
-| 6 | `stopping` | — | stop host; delete record; unlink socket; release lock; answer the `down` | end |
-| 7 | `quitting` | Live gone | record `liveEnded` | `stopping` |
-| 8 | `quitting` | `osascript` 0, Live still running, command timeout passed | answer failed, "Live did not exit" (AC-23) | previous state |
-| 9 | `quitting` | `-128` | answer failed, cancelled (AC-23) | previous state |
-| 10 | `quitting` | 10 s passed, request pending, force | SIGTERM Live (AC-25) | `quitting` |
-| 11 | `quitting` | `-1712`, no force | answer failed, probably a dialog (AC-23) | previous state |
-| 12 | `quitting` | other `osascript` error | answer failed with the code | previous state |
-| 13 | `connecting`, `attached`, `blocked` | `down`; Live launched, or `quitLive` | answer waiting `up`s "session ending"; stop restarting; ask Live to quit | `quitting` |
-| 14 | `noLive`, `launching`, `connecting`, `attached`, `blocked` | `down` | answer waiting `up`s "session ending" | `stopping` |
-| 15 | `connecting`, `attached`, `blocked` | Live exits | stop host within AC-4's 5 s; clear `live` | `noLive` |
-| 16 | `connecting`, `attached` | other-app Live appears | stop host; snapshot shows `other app` | `connecting` |
-| 17 | `noLive` | `up` | launch | `launching` |
-| 18 | `noLive` | target Live appears | record it, `launched: false` (AC-5); start host | `connecting` |
-| 19 | `launching` | scan changed | record Live with the inferred `launched`; start host | `connecting` |
-| 20 | `connecting` | gateway attached | reset backoff | `attached` |
-| 21 | `connecting` | `host` recorded, port held by another process | stop host; log holder's command line at warn (AC-3) | `blocked` |
-| 22 | `connecting` | host exits | log warn; set backoff | `connecting` |
-| 23 | `connecting` | no host running | start host | `connecting` |
-| 24 | `attached` | host exits, or `/ping` stops answering with `host.pid` | log warn; stop host; set backoff | `connecting` |
-| 25 | `blocked` | holder gone | set backoff | `connecting` |
+| 3 | start | lock held by a verified command, `timeoutMs` passed | log the holder; exit | end |
+| 4 | start | lock held by a verified command | wait | start |
+| 5 | start | adopted target Live found | record `live` (`launched` kept if it is the record's verified Live, else false); stop every verified `cli` and `host` in the record (AC-13); start host | `connecting` |
+| 6 | start | no target Live | stop every verified `cli` and `host` in the record | `noLive` |
+| 7 | `stopping` | — | stop host; delete record; unlink socket; release lock; answer the `down` | end |
+| 8 | `quitting` | Live gone | record `liveEnded` | `stopping` |
+| 9 | `quitting` | `osascript` 0, Live still running, command timeout passed | answer failed, "Live did not exit" (AC-23) | previous state |
+| 10 | `quitting` | `-128` | answer failed, cancelled (AC-23) | previous state |
+| 11 | `quitting` | 10 s passed, request pending, force | SIGTERM Live (AC-25) | `quitting` |
+| 12 | `quitting` | `-1712`, force | SIGTERM was sent at the force point; wait for the PID | `quitting` |
+| 13 | `quitting` | `-1712`, no force | answer failed, probably a dialog (AC-23) | previous state |
+| 14 | `quitting` | other `osascript` error | answer failed with the code | previous state |
+| 15 | `launching` | `down` | answer waiting `up`s "session ending"; wait for the scan to change, within the `down`'s timeout, then apply row 16 or 17 | `launching` |
+| 16 | `connecting`, `attached`, `blocked` | `down`; Live launched, or `quitLive` | answer waiting `up`s "session ending"; stop restarting; ask Live to quit | `quitting` |
+| 17 | `noLive`, `connecting`, `attached`, `blocked` | `down` | answer waiting `up`s "session ending" | `stopping` |
+| 18 | `connecting`, `attached`, `blocked` | Live exits | stop host within AC-4's 5 s; clear `live` | `noLive` |
+| 19 | `connecting`, `attached`, `blocked` | a second target Live appears | log warn; record nothing; snapshot shows it as `unverified` | same |
+| 20 | `connecting`, `attached` | other-app Live appears | stop host; snapshot shows `other app` | `connecting` |
+| 21 | `noLive` | `up` | launch | `launching` |
+| 22 | `noLive` | target Live appears | record it, `launched: false` (AC-5); start host | `connecting` |
+| 23 | `launching` | `open` fails | answer waiting `up`s failed with `open`'s exit status and stderr | `noLive` |
+| 24 | `launching` | scan changed | record Live with the inferred `launched`; start host | `connecting` |
+| 25 | `connecting` | gateway attached | reset backoff | `attached` |
+| 26 | `connecting` | port held by a process that is neither the accepted host nor a candidate started after `cli` | stop host; log the holder's command line at warn (AC-3) | `blocked` |
+| 27 | `connecting` | `cli` exits | log warn; stop what remains of its process group; set backoff | `connecting` |
+| 28 | `connecting` | no `cli` running | start host | `connecting` |
+| 29 | `attached` | host exits, or the port's listener is no longer `record.host` | log warn; stop host; set backoff | `connecting` |
+| 30 | `blocked` | holder gone | set backoff | `connecting` |
 
 "Previous state" is the state before `quitting`; the host restarts there
-through row 23 when Live still runs. `up` timeouts change no state: in
-`launching`, a launch slower than one `up`'s timeout fails that `up` and
-stays in `launching`, so the Live that appears is still recorded as
-launched.
+through row 28 when Live still runs. An other-app Live during
+`launching` changes nothing there; row 20 applies once Live is
+recorded. `up` timeouts change no state: in `launching`, a launch slower
+than one `up`'s timeout fails that `up` and stays in `launching`, so the
+Live that appears is still recorded as launched.
 
 **Answering `up`.** A waiting `up` is answered "ok" when the state is
 `attached` and, if it set `requireRemote`, `remotePing` on its
@@ -350,7 +371,8 @@ Flags: `--live`, `--port`, `--timeout`, `--set`, `--require-remote`,
 In step 12 the command never holds the lock. The new supervisor takes it
 (AC-1); its start rows stop any verified host in the record (AC-13). When
 two `up` calls start two supervisors at once, the one that loses the lock
-exits (row 2), and both commands talk to the winner.
+exits (row 2), and both commands talk to the winner, which refuses
+the one whose `targetApp` or `port` differs from its own.
 
 Output: one line per component from the reply's snapshot (AC-7), the
 AC-16 message on failure, exit 0 only on `ok`.
@@ -369,7 +391,7 @@ Otherwise:
 | --- | --- |
 | Live | other-app Live runs → `other app`; record's Live verifies → `up`; a target Live runs → `unverified`; else `down` |
 | Supervisor | lock holder is a verified supervisor: reply with `busy` → `busy`, reply → `up`, no reply within the limit → `unresponsive`; no supervisor and the record has a verified process → `dead`; else `down` |
-| Gateway | attached → `up`; supervisor runs and the port holder is a process other than the record's host → `blocked`; supervisor runs and `/ping` answers from the record's host → `stale`; `/ping` answers, no supervisor → `unverified`; a holder that does not answer `/ping` → `held`; else `down` |
+| Gateway | attached → `up`; supervisor runs and the port's listener is a process other than the record's host → `blocked`; supervisor runs and the record's host is the listener and answers → `stale`; `/ping` answers, no supervisor → `unverified`; a holder that does not answer `/ping` → `held`; else `down` |
 | AWH Remote | `remotePing` answers → `up` with its version; else `absent` |
 
 Exit 0 only when the gateway is `up` (AC-19).
@@ -411,10 +433,12 @@ a crash-recovery dialog on its next start." (AC-26)
 All tests run in `packages/cli/test/live/` with vitest on CI (Linux) and
 the Mac, tagged `[live-lifecycle AC-n]`. Each test gets a temp dir with
 `AWH_LIVE_STATE_DIR`, a free `AWH_PORT`, and a fake `bin/` first on
-`PATH`. Timings shrink through a hidden `--timings <json>` option on
-`awh live up` that it passes to the supervisor it starts; nothing reads
+`PATH`. Timings shrink through a hidden `--timings <json>` option on all three
+commands; `up` passes it to the supervisor it starts, and `down` uses it
+for its no-supervisor paths and the unresponsive limit. Nothing reads
 timings from the environment, so a stray variable cannot move the force
-point. Test timings keep every threshold at least five poll durations:
+point. With `--timings`, the 5 s and 15 s minimum command timeouts scale
+by the same factor. Test timings keep every threshold at least five poll durations:
 polling every 100 ms, backoff from 200 ms, force point 1 s, unresponsive
 after 1 s. The fakes are the process boundaries; everything under `live/`
 runs for real.
@@ -424,18 +448,19 @@ runs for real.
 | `<tmp>/Fake Live.app/Contents/MacOS/Live` | A copy of the `node` binary under that name, made once per test run, started with a script that stays alive, reads `<tmp>/live-behaviour.json` ("dialog on quit", "slow quit") and exits on SIGTERM. Being a real executable, `ps` reports its path as the real Live's would |
 | `open` | Shell script: `-a <app> [set]` spawns that app's `Contents/MacOS/Live` detached |
 | `osascript` | Shell script: takes the app name and timeout from its arguments; maps the name to the fake Live; per behaviour file: exit 0 and tell Live to exit, `-128`, wait and `-1712`, or another code; exits 0 if the Live dies while it waits (U6) |
-| `extensions-cli` | Spawns `<tmp>/Fake Live.app/Contents/Helpers/ExtensionHost/node` (another `node` copy) running `createGatewayServer` with a fake bridge reporting kind `sdk` on `AWH_PORT`; exits 1 "Failed to connect" when no fake Live runs (U1) |
+| `extensions-cli` | Spawns `<tmp>/Fake Live.app/Contents/Helpers/ExtensionHost/node` (another `node` copy) running `createGatewayServer` with a fake bridge reporting kind `sdk` on `AWH_PORT`. With no fake Live running it waits the scaled connect time, then exits 1 "Failed to connect" (U1). The fake host keeps serving after the fake Live exits (U2), and keeps running without a gateway when the port is taken (AC-3) |
 | `ps` | Shell script around the real `ps`: drops lines for any `…/MacOS/Live` or `…/Helpers/ExtensionHost/node` outside `<tmp>`, so a real Live on the Mac never appears, and passes everything else, including the supervisor and the commands |
 
-On Linux, `ps -o comm` shows only the first 15 characters of the name, so
+Test temp directories pass through `realpath`, because macOS's
+`os.tmpdir()` sits under `/var`, which resolves to `/private/var`. On
+Linux, `ps -o comm` shows only the first 15 characters of the name, so
 the fake `ps` prints the full executable path for processes under `<tmp>`
 (from `/proc/<pid>/exe`), matching what macOS prints. `lsof` is used as
 is. The test setup checks that it is on `PATH` and fails with that
 message if not, rather than skipping.
 
 The platform is a parameter of the command module, so AC-30 passes
-`"linux"`. `gatewayPort` (AC-31) and `/ping`'s `pid` have unit tests in
-`@awh/core`.
+`"linux"`. `gatewayPort` (AC-31) has unit tests in `@awh/core`.
 
 ## Reuse
 
@@ -480,13 +505,16 @@ The platform is a parameter of the command module, so AC-30 passes
 10. **House rules.** Not applicable: they cover locked generator styles
     and display values (dB, ms, ratio), and this feature has neither.
 11. **Boundaries.** Only `packages/extension` imports the SDK; the gateway
-    keeps its loopback bind. `/ping` gains a field, no new route.
+    keeps its loopback bind and its routes.
 
 ## Open
 
 - U7 (template opens unchanged), and the cold-start time from Live's
   `open` to a possible connection, which sets the 60 s default.
-- U9: whether the Extension Host's parent is `extensions-cli`; the design
-  no longer depends on it.
+- U9: whether the Extension Host's parent is `extensions-cli`. The design
+  does not depend on it; if it is, ancestry can replace the start-time
+  check in "Accepting the host".
 - U10: `osascript` over SSH (`-1743`).
-- U11: whether the extension sees `AWH_PORT` and `process.pid`.
+- U11: whether the extension sees `AWH_PORT` (AC-31 only).
+- A start-up dialog is logged in Live's `Log.txt` as a `Message Box:`
+  line (`research.md`, U12), a candidate signal for the deferred AC-33.
