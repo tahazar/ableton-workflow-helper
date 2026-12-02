@@ -3,9 +3,9 @@ import { DEFAULT_GATEWAY_PORT } from "./server.js";
 /**
  * The gateway port: `AWH_PORT` when set, else `DEFAULT_GATEWAY_PORT`. A
  * value that is not a TCP port (1 to 65535) is an error naming it, rather
- * than a silent fall back to the default. The extension and the CLI both
- * call it, so a session started with `AWH_PORT` binds and checks the same
- * port.
+ * than a silent fall back to the default. The extension calls it. The
+ * CLI's `-p` default still reads `AWH_PORT` as given, so the two agree
+ * on any valid port and differ only on an empty or malformed one.
  */
 export function gatewayPort(env: Readonly<Record<string, string | undefined>>): number {
   const raw = env.AWH_PORT;
