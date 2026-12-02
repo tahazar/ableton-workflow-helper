@@ -444,6 +444,8 @@ opened.
 
 ## Commands
 
+`--port` below is `awh`'s global `-p, --port` option, given before
+`live`, as for every other command; `live` adds no option of that name.
 `up` and `down` check the platform first (platform passed in, AC-30);
 `status` runs anywhere (AC-20, AC-21). All three then resolve the
 session's values (AC-35): without `--live` or `--port`, the running
