@@ -187,9 +187,10 @@ resolves each one; its "Changes since the first draft" says how.
   where macOS may refuse Apple Events (`-1743`) (C26). Check: run the
   quit from an SSH session to the Mac with a throwaway Set open.
 - **U11.** Whether the extension's runtime exposes inherited variables as
-  `process.env` (C27). U8 saw `AWH_PORT` in the Extension Host's
-  environment with `ps eww`, not from inside the extension. Check: log
-  `process.env.AWH_PORT` once from the extension in dev mode.
+  `process.env`, and its own PID as `process.pid` (C27). U8 saw `AWH_PORT`
+  in the Extension Host's environment with `ps eww`, not from inside the
+  extension. Check: log `process.env.AWH_PORT` and `process.pid` once
+  from the extension in dev mode.
 
 ```citations
 - id: C1
@@ -334,6 +335,6 @@ resolves each one; its "Changes since the first draft" says how.
   claim: osascript quit over SSH fails with -1743 or works as locally.
   status: unverified
 - id: C27
-  claim: The extension can read AWH_PORT from process.env.
+  claim: The extension can read AWH_PORT from process.env and its PID from process.pid.
   status: unverified
 ```
