@@ -10,17 +10,17 @@ locked.
       extension see `AWH_PORT` in `process.env`)
 - [x] 2. Typed `pingGateway(port)` in `packages/cli/src/gateway-client.ts`,
       used by `awh ping` (rule 9)
-- [ ] 3. `live/state.ts`: state directory, run record read and atomic
+- [x] 3. `live/state.ts`: state directory, run record read and atomic
       write, the lock with takeover (AC-1, AC-6, AC-32, AC-34)
-- [ ] 4. `live/procs.ts`: identity, Live scan, port holder with the TCP
+- [x] 4. `live/procs.ts`: identity, Live scan, port holder with the TCP
       fallback, probe timeouts (AC-12, AC-14)
-- [ ] 5. `live/host.ts` and `live/live-app.ts`: start and stop by process
+- [x] 5. `live/host.ts` and `live/live-app.ts`: start and stop by process
       group, host acceptance, launch, quit, force (AC-2, AC-3, AC-22,
       AC-25)
-- [ ] 6. `live/supervisor.ts`: the state machine and socket server
+- [x] 6. `live/supervisor.ts`: the state machine and socket server
       (AC-2 to AC-6, AC-15, AC-23, AC-36, AC-37)
-- [ ] 7. `awh live up` (AC-7 to AC-17, AC-28, AC-29, AC-30, AC-35)
-- [ ] 8. `awh live status` (AC-18 to AC-21)
-- [ ] 9. `awh live down` (AC-22 to AC-27, AC-38)
+- [x] 7. `awh live up` (AC-7 to AC-17, AC-28, AC-29, AC-30, AC-35)
+- [x] 8. `awh live status` (AC-18 to AC-21)
+- [x] 9. `awh live down` (AC-22 to AC-27, AC-38)
 - [ ] 10. Typical Flows entry in the `awh` skill, and the Mac checks still
       open: U7, U10, U11 (Definition of done)
