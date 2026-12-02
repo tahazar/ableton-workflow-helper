@@ -1,7 +1,7 @@
 import { onTestFinished } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { constants, existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -153,21 +153,46 @@ async function freeUdpPort(): Promise<number> {
 }
 
 // Hard links keep `ps` reporting the linked path, as for a real Live, and
-// cost nothing on one filesystem. Links come from one copy of node in the
-// temp directory, made once per test run, so a temp directory on another
-// filesystem costs one copy, not several per test.
-const NODE_COPY = join(tmpdir(), `awh-live-node-${process.version}-${process.pid}`);
+// cost nothing. They come from a copy of node, never node itself: macOS
+// may resolve a multiply-linked executable's path through any of its
+// links, and a node built against a shared libnode then looks for
+// @loader_path/../lib beside whichever link it picked. Linking the real
+// binary into the temp directory would break every node on the machine
+// while the links exist. Every link of the copy, the copy included, has
+// a `lib` beside its parent directory.
+const NODE_CACHE_PREFIX = `awh-live-node-${process.version}-`;
+const NODE_CACHE = join(tmpdir(), `${NODE_CACHE_PREFIX}${process.pid}`);
+const NODE_COPY = join(NODE_CACHE, "bin", "node");
 
-process.on("exit", () => rmSync(NODE_COPY, { force: true }));
+process.on("exit", () => rmSync(NODE_CACHE, { recursive: true, force: true }));
+
+const pidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+};
+
+// A worker killed mid-run skips its exit handler and leaves its copy.
+function removeStaleCaches(): void {
+  for (const name of readdirSync(tmpdir())) {
+    if (!name.startsWith(NODE_CACHE_PREFIX)) continue;
+    const pid = Number(name.slice(NODE_CACHE_PREFIX.length));
+    if (Number.isInteger(pid) && !pidAlive(pid)) {
+      rmSync(join(tmpdir(), name), { recursive: true, force: true });
+    }
+  }
+}
 
 async function linkNode(dest: string): Promise<void> {
   if (!existsSync(NODE_COPY)) {
-    try {
-      await link(process.execPath, NODE_COPY);
-    } catch {
-      await copyFile(process.execPath, NODE_COPY);
-      await chmod(NODE_COPY, 0o755);
-    }
+    removeStaleCaches();
+    await mkdir(join(NODE_CACHE, "bin"), { recursive: true });
+    await linkNodeLib(NODE_CACHE);
+    await copyFile(process.execPath, NODE_COPY, constants.COPYFILE_FICLONE);
+    await chmod(NODE_COPY, 0o755);
   }
   await link(NODE_COPY, dest);
 }
