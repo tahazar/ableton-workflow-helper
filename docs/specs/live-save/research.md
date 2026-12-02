@@ -298,8 +298,12 @@ permission.
   timeout ended the request. Each call prompted again. So a launchd job
   is asked for Automation consent under its own executable's path, and
   a prompt nobody answers within the Apple-event timeout fails as
-  -1712. A host without grants, and closing the parent shell, were not
-  tried.
+  -1712. With a 60 s timeout the prompt stayed up, and a person
+  clicked Don't Allow: the call failed with `Not authorized to send
+  Apple events to System Events. (-1743)`, and the next call from the
+  same job failed the same way at once, with no prompt. A host without
+  grants, closing the parent shell, and a missing Accessibility grant
+  with Automation allowed were not tried.
 - **M19 (U14, Suite header).** A Set saved by Ableton Live 12 Suite
   12.3.6 starts `<Ableton MajorVersion="5" MinorVersion="12.0_12300"
   SchemaChangeCount="1" Creator="Ableton Live 12.3.6" Revision="…">`,
@@ -329,9 +333,10 @@ version and date with each result.
   unix id is <pid>)'`. Record whether the Set file is rewritten, whether
   Live comes to the front, and what `osascript` prints and returns.
 - **U2. Which app needs the permissions.** Shell, detached child and
-  launchd job measured (M18). Left: over SSH, the error codes once a
-  prompt is denied, and which entry appears in System Settings >
-  Privacy & Security > Accessibility and > Automation.
+  launchd job measured, and a denied Automation prompt returns -1743
+  (M18). Left: over SSH, the code for a missing Accessibility grant
+  with Automation allowed (expected -1719 or -25211), and which entry
+  appears in System Settings > Privacy & Security.
 - **U3. Locked screen and sleep.** Repeat U1 with the screen locked, with
   the display asleep, and with another user switched in (if available).
 - **U4. How Live writes the file.** The inode changes on each save

@@ -356,8 +356,10 @@ in AC-S19 once.
   error names one, U2), and the System Settings pane, and say that a
   person grants it once. When the read-only query of AC-S6a times out,
   it shall say that a permission prompt may be waiting on the Mac's
-  screen. A timeout of a press is reported as AC-S10 says. The error
-  codes behind each case come from `research.md` U2.
+  screen, since an unanswered consent prompt ends with the query's
+  timeout (-1712, M18). A timeout of a press is reported as AC-S10
+  says. A denied Automation grant is -1743 (M18); the code for a
+  missing Accessibility grant comes from `research.md` U2.
 
 ## For the design
 
@@ -453,12 +455,13 @@ files offline, Windows, non-English UI languages, and a save state in
 ## Open questions
 
 - Measured: U1, U5, U6, U7, U8, U13 and the Suite `Creator` header
-  (M10 to M19), and U2 for a terminal, a detached child and a launchd
-  job (M18).
-- Before approval: the rest of U2, the error codes System Events
-  returns once a prompt is denied. AC-S19 rests on them, and M20 shows
-  -1719 also for a missing window, so a denied read must be told apart
-  by more than that number. Also whether U15 (the Suite's windows
+  (M10 to M19), and U2 for a terminal, a detached child, a launchd
+  job and a denied Automation prompt (M18).
+- Before approval: whether AC-S19 needs the code for a missing
+  Accessibility grant. A denied Automation grant is measured as -1743
+  (M18), but the Accessibility case is not, and M20 shows -1719 also
+  for a missing window, so a denied read must be told apart by more
+  than that number. Also whether U15 (the Suite's windows
   missing from System Events for about a minute after start, M20)
   needs a criterion: as written, "Shows the Set" cannot tell, AC-S4
   keeps the path pending, and `save` refuses rather than guessing.
