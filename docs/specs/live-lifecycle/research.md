@@ -38,9 +38,9 @@ is approved.
 ## Process control in Node
 
 - A child spawned with `detached: true` leads its own process group on
-  macOS and Linux (C8). Signalling the group stops the extension host and
-  anything it spawned, which AC-3 and AC-7 need.
-- `unref()` lets `awh live up` exit while the extension host keeps running
+  macOS and Linux (C8). Signalling the group stops `extensions-cli` and
+  the Extension Host it spawned together (AC-8, AC-12).
+- `unref()` lets `awh live up` exit while the supervisor keeps running
   (C9). The child's stdio must not be the terminal's, or it stays tied to
   it (C10). The design sends it to a log file.
 - `process.kill(pid, 0)` checks that a recorded PID still exists (C11), so
@@ -132,8 +132,9 @@ directory.
 
 ## Conflicts with the acceptance criteria
 
-These come from the measurements above. The criteria are unchanged and
-need the owner's decision.
+These were found against the first draft of the criteria, and the
+numbers below are that draft's. The current draft in `requirements.md`
+resolves each one; its "Changes since the first draft" says how.
 
 - **AC-2 and AC-5** treat "the gateway answers `GET /ping`" as the
   gateway being up. U2 shows the gateway answers, and serves stale data,
