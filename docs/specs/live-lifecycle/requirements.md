@@ -90,13 +90,18 @@ optional.
   commands start one at the same moment and when a supervisor that
   crashed left its lock behind.
 - **AC-2** The supervisor shall start `extensions-cli run` only while its
-  Live is running (`research.md`, U1). After any exit while that Live
-  still runs, it shall start it again, waiting 2 s after the first failure
+  Live is running (`research.md`, U1), always with `--storage-directory`
+  and `--temp-directory` (without them library capture fails silently,
+  `docs/dev-loop.md`), and with its stdout and stderr in the supervisor's
+  log, where the extension's errors appear in dev mode. Before starting
+  one, it shall stop any extension host it started earlier that is still
+  running. After any exit while that Live still runs, it shall start it
+  again, waiting 2 s after the first failure
   and doubling the wait up to 30 s, and log each restart at warn level.
   `extensions-cli` gives no signal that Live is ready, and a Live held on
   a start-up dialog makes every attempt fail.
-- **AC-3** When the extension host is running but another process holds
-  the gateway port, the supervisor shall stop the extension host, log the
+- **AC-3** When the extension host is running but a process that is not
+  one the supervisor started holds the gateway port, the supervisor shall stop the extension host, log the
   holder's PID and command line at warn level, and retry as in AC-2. The
   extension keeps running without a gateway when it cannot bind the port.
 - **AC-4** When the session's Live exits, the supervisor shall stop the
@@ -111,12 +116,25 @@ optional.
   shall rewrite it within 5 s.
 - **AC-6a** A command that acts on recorded processes while no supervisor
   runs (AC-13, AC-27) shall first take the supervisor lock (AC-1) and
-  hold it until done, so no supervisor starts in the meantime. A command
-  that finds the lock held by a verified process waits for it, within its
-  own timeout, then exits non-zero naming the holder.
-- **AC-6b** When a command's target app or gateway port differs from the
-  running supervisor's, the command shall act on nothing, exit non-zero,
-  and name both values.
+  hold it until done, so no supervisor starts in the meantime. The lock
+  says whether its holder is a supervisor or a command. A command that
+  finds it held by another live command waits for it, within its own
+  timeout, then exits non-zero naming the holder.
+- **AC-6b** When `--live` or `--port` is given and differs from the
+  session's target app or gateway port (the running supervisor's, or the
+  run record's when none runs), the command shall act on nothing, exit
+  non-zero, and name both values. Without those flags, `awh live down`
+  and `awh live status` use the session's values, so a session started
+  with `AWH_PORT` set can be checked and ended from another shell.
+- **AC-6c** The supervisor shall apply AC-6b, AC-11 and AC-12 again when
+  it handles each `up` request, and refuse with the same message, since
+  the state can change between a command's checks and the supervisor
+  handling its request.
+- **AC-6d** When the supervisor runs but does not answer a request within
+  5 s, `awh live status` shall report it as `unresponsive`, and `awh live
+  down` shall exit non-zero naming its PID. `awh live down
+  --end-supervisor` shall end that verified supervisor and then continue
+  as in AC-27.
 
 ### `awh live up`
 
@@ -155,17 +173,17 @@ the session state (AC-7, AC-8, AC-10).
   running, `awh live up` shall start nothing, exit non-zero, and name that
   process, even when a session is running: the gateway cannot then be
   shown to reach the target Live (Terms, "Attached").
-- **AC-13** When no supervisor runs and the gateway port is held by a
-  verified Extension Host from the run record, `awh live up` shall stop
-  that extension host and continue.
+- **AC-13** When no supervisor runs, `awh live up` shall stop every
+  verified `extensions-cli` and Extension Host from the run record,
+  whether or not it holds the gateway port, and continue.
 - **AC-14** When no supervisor runs and the gateway port is held by any
   other process, `awh live up` shall start nothing, exit non-zero, and
   print that process's PID and command line.
 - **AC-15** When the gateway is not attached, or a required Remote device
   does not answer, within the timeout (default 60 s, `--timeout
   <seconds>`), `awh live up` shall exit non-zero and name the component
-  that did not come up and the log to read (`ExtensionHost.txt` and the
-  supervisor's log for the gateway). The supervisor and Live keep
+  that did not come up and the log to read (the supervisor's log, which
+  holds the `extensions-cli` output, for the gateway). The supervisor and Live keep
   running and the supervisor keeps retrying.
 - **AC-16** The message in AC-15 shall follow the failed component's
   AC-18 state: for a `blocked` gateway, name the port holder; for a
@@ -186,13 +204,12 @@ the session state (AC-7, AC-8, AC-10).
 
   | Component | States |
   | --- | --- |
-  | Live | `up` (the session's Live), `unverified` (a target-app Live runs, but no session verifies it), `other app` (a Live from another app runs; named), `down` |
-  | Supervisor | `up`, `dead` (none runs, but the run record names verified processes that `awh live down` would clean up), `down` |
+  | Live | `other app` (a Live from another app runs; named), `up` (the session's Live), `unverified` (a target-app Live runs, but no session verifies it), `down` |
+  | Supervisor | `up`, `unresponsive` (AC-6d), `dead` (none runs, but the run record names verified processes that `awh live down` would clean up), `down` |
   | Gateway | `up` (attached), `blocked` (a supervisor runs and the port holder is not its Extension Host), `stale` (a supervisor runs, its Extension Host holds the port and answers, not attached), `unverified` (answers, no supervisor runs), `held` (a process holds the port but does not answer `/ping`; named), `down` |
   | AWH Remote | `up`, `absent` |
 
-  The gateway takes the first state in that row that applies, from `up`
-  to `down`.
+  Each component takes the first state in its row that applies.
 
 - **AC-19** `awh live status` shall exit 0 only when the gateway is `up`.
 - **AC-20** When no supervisor runs and the gateway reports the fake
@@ -224,24 +241,31 @@ the session state (AC-7, AC-8, AC-10).
   not given, or the session's Live is not running, the supervisor shall
   stop the extension host and exit, leave any Live running, and `awh live
   down` exits 0.
+- **AC-24a** In every path, when `--quit-live` or `--force` is given and a
+  target-app Live is still running when `awh live down` finishes, it
+  shall exit non-zero and say why that Live was not ended (adopted
+  without `--quit-live`, not verified, or the quit failed).
 - **AC-25** `--force` changes only how a Live that AC-22 would quit is
-  ended. When the normal quit has not finished 10 s after it was asked
-  for (an unchanged Set took 4 s, `research.md`, U4), the supervisor
-  shall end Live without waiting on any dialog, whether or not the quit
-  request has returned. A quit cancelled in Live before then is never
-  forced: AC-23 applies. `--force` with a timeout of 10 s or less fails
-  before acting and says why.
+  ended. When Live is still running 10 s after the quit was asked for
+  (an unchanged Set took 4 s, `research.md`, U4) and the quit request is
+  still pending or has timed out, the supervisor shall end Live without
+  waiting on any dialog; SIGTERM ends Live even at the save dialog
+  (`research.md`, U6). When the request has already returned success,
+  Live is closing, and the supervisor waits for it within the timeout
+  instead. A quit cancelled in Live is never forced: AC-23 applies.
+  `--force` with a timeout of 10 s or less fails before acting and says
+  why.
 - **AC-26** The help text for `--force` shall say that unsaved changes are
   lost and that a Live ended this way shows a crash-recovery dialog on its
   next start (`research.md`, U6).
 - **AC-27** When no supervisor runs, `awh live down` shall act only on
   verified processes from the run record: stop a verified extension host,
   and treat a verified Live as AC-22 to AC-25 describe, doing the
-  supervisor's part itself, under the supervisor lock (AC-6a). When that
-  quit times out or is cancelled, it shall leave Live and the extension
-  host running, exit non-zero, and say which happened. With no verified
-  Live it shall refuse `--quit-live` and `--force` and say so. It never
-  acts on a process found by the name "Live" alone. It exits 0 when
+  supervisor's part itself, under the supervisor lock (AC-6a), and
+  addressing the app named in the run record, never the command's. When
+  that quit times out or is cancelled, it shall leave Live and the
+  extension host running, exit non-zero, and say which happened. It
+  never acts on a process found by the name "Live" alone. It exits 0 when
   nothing then holds the gateway port, and otherwise exits non-zero and
   prints the holder's PID and command line.
 
@@ -303,7 +327,9 @@ running with no gateway: without `--set`, AC-8 when no supervisor runs
 and AC-10 when one does; AC-11 with `--set`).
 
 Tests fake only process boundaries, as executables on `PATH` or at the
-target-app path, and run on a free port through `AWH_PORT` (AC-31):
+target-app path, and run on a free port through `AWH_PORT` (AC-31). The
+same tests run on CI (Linux) and on the owner's Mac, and never see a real
+Live there:
 - a fake Live at `<tmp>/X.app/Contents/MacOS/Live`, so the path and
   start-time checks run unchanged;
 - `open`, which launches that fake Live, since `open -a` cannot launch an
@@ -312,7 +338,10 @@ target-app path, and run on a free port through `AWH_PORT` (AC-31):
   and covers quit, cancel and timeout;
 - `extensions-cli`, which spawns a fake Extension Host serving the SDK
   bridge kind on the given port, since the fake bridge is exempt from the
-  attached checks (AC-20).
+  attached checks (AC-20);
+- the process-inspection tools the design uses (for example `ps` and
+  `lsof`) for executable paths, start times, port holders and the scan
+  for other Live apps, reporting the fakes' processes.
 
 The platform check (AC-30) takes the platform as an input, so a test can
 pass another one. Tests cover two `up` calls at once, a supervisor
@@ -328,8 +357,8 @@ reviews replaced the criteria, so numbers changed.
   starts and stops the extension host, and writes the run record, and it
   stops the host when Live exits (AC-1 to AC-6). The host otherwise
   serves a stale Set (U2), and the SDK gives the extension no way to see
-  Live's PID. One actor removes races between commands and the
-  supervisor, and a command that acts without one holds its lock (AC-6a).
+  Live's PID. The supervisor re-checks each request (AC-6c), and a
+  command that acts without one holds its lock (AC-6a).
 - Processes are identified by PID, path and start time (Terms,
   "Verified"), never by name.
 - `down` quits only a Live the session launched, or with `--quit-live`
