@@ -25,7 +25,9 @@
       "docs.cycling74.com",
       "arxiv.org",
       "www.ietf.org",
-      "www.rfc-editor.org"
+      "www.rfc-editor.org",
+      "developer.apple.com",
+      "support.apple.com"
     ],
     "tier2": ["cycling74.com", "blog.python.org", "devblogs.microsoft.com"]
   },
