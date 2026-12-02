@@ -290,11 +290,16 @@ permission.
   `nohup … &!` while the shell stayed open. Run as a launchd job
   (`launchctl submit`, parent `launchd`, run twice before `launchctl
   remove`), both calls timed out after their 10 s Apple-event timeout
-  with -1712 each time, with no permission error code. Nobody watched
-  the screen or System Settings, so a pending consent prompt is one
-  explanation and a job without access to the login session's window
-  server is another. A host without grants, and closing the parent
-  shell, were not tried.
+  with -1712 each time, with no permission error code. A rerun on
+  2026-12-02 showed why in the user `tccd` log: for each call it logged
+  "Prompting for access to indirect object System Events by zsh", the
+  job's executable `/bin/zsh` being the responsible process, then
+  "prompt timed out after 10 seconds" when the Apple event's own
+  timeout ended the request. Each call prompted again. So a launchd job
+  is asked for Automation consent under its own executable's path, and
+  a prompt nobody answers within the Apple-event timeout fails as
+  -1712. A host without grants, and closing the parent shell, were not
+  tried.
 - **M19 (U14, Suite header).** A Set saved by Ableton Live 12 Suite
   12.3.6 starts `<Ableton MajorVersion="5" MinorVersion="12.0_12300"
   SchemaChangeCount="1" Creator="Ableton Live 12.3.6" Revision="…">`,

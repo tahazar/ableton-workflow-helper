@@ -380,9 +380,12 @@ Each of these is an obligation the design states and tests:
 
 - A person must grant Accessibility and Automation permission once, in
   a logged-in macOS session. Queries worked from a shell whose host app
-  holds the grants and from a child detached from it; from a launchd
-  job they timed out with -1712, for a reason not yet confirmed (M18).
-  Over SSH is unmeasured (U2).
+  holds the grants and from a child detached from it. A launchd job is
+  asked for consent under its own executable's path (`/bin/zsh` for a
+  shell script), and an unanswered prompt fails as -1712 when the
+  press timeout ends it (M18). Granting a shell that way grants every
+  script it runs, so the design names a dedicated executable for any
+  launchd route. Over SSH is unmeasured (U2).
 - Saving with Live behind another app works (M10). Saving with Live
   minimized, on another Space or with the screen locked is unmeasured
   (U1, U3). AC-S2 never brings Live to the front, so if a press fails
