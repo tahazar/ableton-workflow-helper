@@ -5,8 +5,9 @@ and names the criteria it moves toward passing. The acceptance tests in
 `packages/cli/test/live/` and `packages/core/test/` are written first and
 locked.
 
-- [ ] 1. `gatewayPort(env)` in `@awh/core`, and the extension's one-line
-      change to use it, after U11 is measured (AC-31)
+- [x] 1. `gatewayPort(env)` in `@awh/core` (AC-31). Still open: the
+      extension's one-line change to use it, which waits on U11 (does the
+      extension see `AWH_PORT` in `process.env`)
 - [ ] 2. Typed `pingGateway(port)` in `packages/cli/src/gateway-client.ts`,
       used by `awh ping` (rule 9)
 - [ ] 3. `live/state.ts`: state directory, run record read and atomic

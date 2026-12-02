@@ -8,6 +8,13 @@ import { DEFAULT_GATEWAY_PORT } from "./server.js";
  * port.
  */
 export function gatewayPort(env: Readonly<Record<string, string | undefined>>): number {
-  void env;
-  throw new Error(`gatewayPort is not implemented yet (default ${DEFAULT_GATEWAY_PORT})`);
+  const raw = env.AWH_PORT;
+  if (raw === undefined || raw === "") return DEFAULT_GATEWAY_PORT;
+  // Digits only: Number() would accept "1e3", " 80" and "0x50", none of
+  // which a person setting a port means.
+  const port = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!(port >= 1 && port <= 65535)) {
+    throw new Error(`AWH_PORT must be a TCP port from 1 to 65535, got "${raw}"`);
+  }
+  return port;
 }
