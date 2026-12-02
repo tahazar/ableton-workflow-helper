@@ -117,6 +117,18 @@ directory.
   saved and unchanged, `osascript` exits 0 within a second and the process
   is gone about 4 s later. Quitting by the name "Live" would not say which
   of the two installed apps is meant (C15).
+- **U6.** SIGTERM ends Live at once. Sent to the beta's PID, it exited
+  within a second with no dialog. The log shows a preferences save and
+  none of the normal shutdown steps, so unsaved changes are lost: SIGTERM
+  is a force quit, not a normal one. It also leaves crash-recovery state:
+  the next start of that Live stopped on "Live unexpectedly quit while you
+  were working on the Live Set … Would you like to recover your work?"
+  until someone answered it. With the stable Suite (12.3.5) and the beta
+  both running, each with its own window, `quit app "Ableton Live 12
+  Beta"` reached only the beta: its save dialog appeared, and after Don't
+  Save only the beta exited. A Live started while another runs logs
+  `Start as first instance: no`. Whether an extension connects to the
+  right one of two running Lives was not measured (C22).
 
 ## Conflicts with the acceptance criteria
 
@@ -268,4 +280,10 @@ need the owner's decision.
   tier: 1
   quote: "Extensions SDK: Step sequencer clips are no longer considered MIDI clips."
   retrieved: 2026-12-01
+- id: C22
+  claim: SIGTERM ends Live at once and leaves crash recovery; a quit by app name reaches only that app.
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: SIGTERM is a force quit, not a normal one.
+  measured: Live 12.4.25b2 and 12.3.5, macOS 15.5, 2026-12-01
 ```
