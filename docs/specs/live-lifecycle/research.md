@@ -39,7 +39,7 @@ is approved.
 
 - A child spawned with `detached: true` leads its own process group on
   macOS and Linux (C8). Signalling the group stops `extensions-cli` and
-  the Extension Host it spawned together (AC-9, AC-13).
+  the Extension Host it spawned together (AC-4, AC-22).
 - `unref()` lets `awh live up` exit while the supervisor keeps running
   (C9). The child's stdio must not be the terminal's, or it stays tied to
   it (C10). The design sends it to a log file.
@@ -130,6 +130,12 @@ directory.
   `Start as first instance: no`. Whether an extension connects to the
   right one of two running Lives was not measured (C22).
 
+- **U8.** The Extension Host inherits the environment `extensions-cli
+  run` is started with: run with `AWH_PORT=8799` and a marker variable,
+  both appeared in `ps eww` for the Extension Host (C24). The extension
+  still bound 8720, because `packages/extension/src/main.ts` passes the
+  fixed default. Reading `AWH_PORT` there makes the port configurable.
+
 ## Conflicts with the acceptance criteria
 
 These were found against the first draft of the criteria, and the
@@ -161,10 +167,14 @@ resolves each one; its "Changes since the first draft" says how.
   one.
 
 - **U7.** Whether a template Set that the target Live has saved inside a
-  Project folder opens unchanged when Live starts with it (`open -a <app>
-  <file.als>` while Live is quit), so that `down` with no edits quits
-  without a dialog (C23). U3 measured an unchanged Set only when
-  switching Sets in a running Live.
+  Project folder opens unchanged when Live starts with it, so that `down`
+  with no edits quits without a dialog (C23). One run says no, cause
+  unknown: Set A, saved by 12.4.25b2 inside its Project folder, opened
+  at a cold start, had the extension attached, received no edits, and
+  still asked to save at quit. U3's unchanged switch had no extension
+  attached and Live already running, so either the cold start or the
+  extension may mark the Set changed. Check both apart before relying on
+  the workaround.
 
 ```citations
 - id: C1
@@ -296,4 +306,10 @@ resolves each one; its "Changes since the first draft" says how.
 - id: C23
   claim: A template saved by the target Live in a Project folder opens unchanged on a cold start.
   status: unverified
+- id: C24
+  claim: The Extension Host inherits the environment extensions-cli run is started with.
+  source: file:docs/specs/live-lifecycle/research.md
+  tier: 1
+  quote: both appeared in `ps eww` for the Extension Host
+  measured: Live 12.4.25b2, macOS 15.5, 2026-12-01
 ```
