@@ -45,6 +45,10 @@ commit that finishes an item.
 - **Next:** Phase 2 item 13. L14, L15 and Phase 7 were added on 2026-10-06 from
   a review of agent-guardrail suggestions; L16, G9 and G10 on 2026-10-07
   from a review of sdras/awesome-actions.
+- **Feature in progress:** `live-lifecycle` (`awh live up | status |
+  down`), the first step toward running Live without touching its GUI.
+  Requirements and research are in `docs/specs/live-lifecycle/`; the
+  requirements wait on owner approval and the research lists Mac checks.
 - **Loop:** one session per item: do the item, run the checks below,
   commit, review the commit in a fresh context (below), fix blocking
   findings in a follow-up commit, update this section, push.

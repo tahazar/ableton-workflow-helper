@@ -87,6 +87,15 @@ against a best-effort type shim. On the first successful `pnpm setup:sdk`:
       (`extensions-cli run`) path. Not pursued further to avoid blind
       trial-and-error against a real Live install; flagged for the SDK
       vendor/next beta. Dev mode remains the verified path for all real work.
+      Retried 2026-12-01 on Live 12.4.25b2 with the same SDK
+      (`1.0.0-beta.1`, unchanged on Centercode). `open -a <Live> x.ablx`
+      does nothing. Settings → Extensions → Choose file shows the new
+      confirmation dialog. Over an existing install it then fails with
+      "Target directory … already exists", so Uninstall comes first. After
+      Uninstall, a fresh install and a Live restart, the result matched
+      the first attempt: no Extension Host process, no `ExtensionHost.txt`,
+      nothing about the extension in `Log.txt`, and `awh ping` reports the
+      gateway unreachable.
 
 When all boxes tick, M0 is done and M1 (real gateway operations) starts.
 

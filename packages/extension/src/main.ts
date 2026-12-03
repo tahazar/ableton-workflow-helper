@@ -1,20 +1,22 @@
 import { initialize, type ActivationContext } from "@ableton-extensions/sdk";
-import { createGatewayServer, DEFAULT_GATEWAY_PORT } from "@awh/core";
+import { createGatewayServer, gatewayPort } from "@awh/core";
 import { LIVE_API_VERSION, SdkLiveBridge } from "./sdkLiveBridge.js";
 
 /**
  * AWH gateway extension entry point. Everything interesting lives in
  * @awh/core; this shell only wires SDK activation to the gateway server.
  *
- * Logs go to ExtensionHost.txt in Live's Preferences folder.
+ * Logs go to ExtensionHost.txt in Live's Preferences folder, or to
+ * `extensions-cli run`'s stdout when it started the host.
  */
 export async function activate(activationContext: ActivationContext): Promise<void> {
   const ctx = initialize(activationContext, LIVE_API_VERSION);
 
   const bridge = new SdkLiveBridge(ctx);
-  const server = createGatewayServer(bridge, { port: DEFAULT_GATEWAY_PORT });
 
   try {
+    // `awh live up --port` passes the port as AWH_PORT (research.md, U11).
+    const server = createGatewayServer(bridge, { port: gatewayPort(process.env) });
     const port = await server.start();
     console.log(`[awh] gateway listening on http://127.0.0.1:${port}`);
   } catch (err) {

@@ -23,6 +23,7 @@ import { Command, CommanderError } from "commander";
 import { TAP_PORT, sendToTap } from "./osc.js";
 import { analysisPython } from "./analysis-python.js";
 import { GatewayError } from "./gateway-error.js";
+import { pingGateway } from "./gateway-client.js";
 import { loadNamedEntry, resolveStyleSpec } from "./style-lookup.js";
 import { hasFields, readStateFile } from "./state-file.js";
 import {
@@ -100,6 +101,7 @@ import {
   type RefSectionLike,
 } from "./endless/plan.js";
 import { buildEndlessDemo } from "./endless/demo.js";
+import { registerLiveCommands, type LiveDeps } from "./live/commands.js";
 import {
   listForms,
   planFromForm,
@@ -217,8 +219,12 @@ export interface CliIo {
  * builds a fresh program, because commander keeps parsed option values on
  * the command objects.
  */
-export async function run(argv: readonly string[], io: CliIo): Promise<number> {
-  const cli = buildProgram(io);
+export async function run(
+  argv: readonly string[],
+  io: CliIo,
+  deps: Partial<LiveDeps> = {},
+): Promise<number> {
+  const cli = buildProgram(io, { platform: process.platform, ...deps });
   try {
     await cli.program.parseAsync(argv, { from: "user" });
   } catch (err) {
@@ -234,7 +240,7 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
 // Registers every command. Phase 4 of docs/quality-plan.md moves the command
 // groups into their own modules; until then this is one long function.
 // oxlint-disable-next-line max-lines-per-function -- groundwork-allow: all commands register here until Phase 4 splits index.ts
-function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
+function buildProgram(io: CliIo, deps: LiveDeps): { program: Command; exitCode: () => number } {
   let exitCode = 0;
   const program = new Command();
 
@@ -300,10 +306,7 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
     .description("Check the gateway is alive and which bridge is behind it")
     .action(async () => {
       const opts = program.opts<GlobalOpts>();
-      const body = (await callGateway(opts, "/ping")) as {
-        bridge: { kind: string; name: string; liveApiVersion?: string };
-        uptimeMs: number;
-      };
+      const body = await pingGateway(Number(opts.port));
       output(
         opts,
         body,
@@ -6627,6 +6630,10 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
         });
       });
     });
+
+  registerLiveCommands(program, io, deps, (code) => {
+    exitCode = code;
+  });
 
   return { program, exitCode: () => exitCode };
 }
