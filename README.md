@@ -84,7 +84,7 @@ any audio ───────────────────────�
 | `packages/cli` | The `awh` command. |
 | `analysis/` | Python measurement and analysis engine (`awh_analysis`). |
 | `m4l/` | Max for Live devices: Capture Tap, Ducker (work in progress). |
-| `knowledge/` | The knowledge base. `library/` holds clips, templates, and measurement records. |
+| `library/` | Clips, templates, and measurement records. Knowledge entries are private and read from `$AWH_KB_ROOT` (format: `docs/knowledge-format.md`). |
 | `docs/` | Spec, design docs, ADRs, research notes, validation checklists. |
 
 ## Getting started

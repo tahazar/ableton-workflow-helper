@@ -1,7 +1,7 @@
 """Duck-envelope fitting: derive the ShaperBox Volume Shaper curve from the
 drums themselves.
 
-The premise (see knowledge/setup/sidechain-template.md): Volume Shaper
+The premise (see the `sidechain-template` knowledge entry): Volume Shaper
 applies a fixed user-drawn dip, retriggered by a MIDI Trigger track that
 mirrors Kick & Snare. The "perfect" dip is therefore derivable: duck the
 bass exactly while the drums' low band occupies the spectrum, and

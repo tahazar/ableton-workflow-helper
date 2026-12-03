@@ -4,7 +4,7 @@
 off a peak/trough shape. That shape read alone cannot distinguish ducking
 from a retriggered note's own decay on a full-mix capture (disabling the
 shaper barely moves the folded trough; see
-knowledge/setup/sidechain-template.md). The retriggered decay case is
+the `sidechain-template` knowledge entry). The retriggered decay case is
 beat-synced too, so a beat-fold sees the same periodicity either way.
 
 This module addresses that two ways:

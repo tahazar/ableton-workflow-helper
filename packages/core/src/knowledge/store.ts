@@ -297,7 +297,7 @@ export class KnowledgeStore {
     return out;
   }
 
-  /** Regenerate knowledge/INDEX.md: entries by topic + measurement records. */
+  /** Regenerate the root's INDEX.md: entries by topic + measurement records. */
   async buildIndex(): Promise<string> {
     const entries = await this.listEntries();
     const byTopic = new Map<string, StoredKnowledgeEntry[]>();

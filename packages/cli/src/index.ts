@@ -4891,7 +4891,7 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
       const recipes = summarizeRecipeEntries(entries);
       output(opts, recipes, () =>
         recipes.length === 0
-          ? "no operator recipes yet — knowledge/sound-design/operator-recipe-*.md " +
+          ? "no operator recipes yet — add an operator-recipe-<name> knowledge entry " +
             "(see docs/design/operator-assistant.md)"
           : recipes
               .map(

@@ -12,8 +12,8 @@ error).
 All numbers are measured, never invented, as in duck.py / pumpcheck.py.
 Raw device.param values Operator would need are not a solved problem (no
 verified raw<->display curve beyond the single Volume point in
-knowledge/setup/device-parameter-surface.md; see compressor-raw-display-
-mapping.md for why one point isn't a curve). `propose()`'s `addressable`
+the `device-parameter-surface` knowledge entry; see the
+`compressor-raw-display-mapping` entry for why one point isn't a curve). `propose()`'s `addressable`
 values are an explicitly labeled heuristic normalization, not a calibrated
 mapping, and the drawn-partials list is always reported regardless of tier
 so nothing is silently dropped.
@@ -498,8 +498,8 @@ ADDRESSABLE_CAVEAT = (
     f"relative to this sound's own dynamic range and an ASSUMED "
     f"{ASSUMED_MAX_ENVELOPE_S:.0f}s max envelope range), NOT a calibrated "
     "Operator raw<->display curve — none is verified beyond the single "
-    "Volume point in knowledge/setup/device-parameter-surface.md (see "
-    "knowledge/setup/compressor-raw-display-mapping.md for why one point "
+    "Volume point in the `device-parameter-surface` knowledge entry (see "
+    "the `compressor-raw-display-mapping` knowledge entry for why one point "
     "isn't a curve). Verify by ear; feed real raw<->display observations "
     "back into a recipe entry."
 )

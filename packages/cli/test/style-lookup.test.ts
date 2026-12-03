@@ -199,9 +199,7 @@ describe("knowledge-entry lookup by name", () => {
       const topicDir = join(dir, "knowledge", "rhythm");
       await mkdir(topicDir, { recursive: true });
       await copyFile(
-        fileURLToPath(
-          new URL("../../../knowledge/rhythm/drum-style-dusty-garage.md", import.meta.url),
-        ),
+        fileURLToPath(new URL("./fixtures/drum-style-dusty-garage.md", import.meta.url)),
         join(topicDir, "drum-style-dusty-garage.md"),
       );
       const env = { AWH_LIBRARY: libraryRoot };

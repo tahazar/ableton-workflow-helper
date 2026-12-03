@@ -394,7 +394,7 @@ hand-drawing, no routing clicks: the CLI pushes the fitted envelope to the
 device over OSC.
 
 **Where it sits**: on the Sidechain bus, per
-`knowledge/setup/sidechain-template.md` (BASS/SAMPLES → Sidechain →
+the `sidechain-template` knowledge entry (BASS/SAMPLES → Sidechain →
 Main). It replaces ShaperBox on that track, or, to keep ShaperBox available
 as a fallback, sits after it with ShaperBox's Device On set to 0. Only one
 duck strategy should be live at once (stacking both would double-duck).

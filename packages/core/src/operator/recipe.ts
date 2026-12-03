@@ -14,8 +14,8 @@
  *     "Osc-A Coarse": 0.5
  *   playNotes: "1|1 F1 1 v110"   # optional audition phrase
  *
- * Raw values are the known gap (see knowledge/setup/
- * compressor-raw-display-mapping.md): this module only validates shape
+ * Raw values are the known gap (see the compressor-raw-display-mapping
+ * knowledge entry): this module only validates shape
  * (every param a finite number), never the values themselves. Whether a
  * given raw number is verified against the real device is a property of
  * the knowledge entry (tier + prose), not of the parser.

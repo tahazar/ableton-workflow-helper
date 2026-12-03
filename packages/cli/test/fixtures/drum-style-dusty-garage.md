@@ -6,6 +6,7 @@ tags: [house, garage, drums, style-spec]
 sources: []
 related: [rhythm/burial-2step-skeleton, rhythm/burial-swing-feel]
 ---
+
 # Drum style: dusty garage
 
 A house-family data style (the four-on-the-floor engine that house and

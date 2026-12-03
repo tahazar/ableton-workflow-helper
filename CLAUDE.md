@@ -1,10 +1,12 @@
 # Ableton Workflow Helper
 
 CLI-first Ableton Live workflow tools: TypeScript packages in `packages/`
-(core, cli, extension, orchestrator), a Python analysis engine in
-`analysis/`, and a knowledge base in `knowledge/`. `CONTRIBUTING.md` covers
-setup; `docs/quality-plan.md` is the current work queue, and its "Status and
-handoff" section is the place to start a session.
+(core, cli, extension, orchestrator) and a Python analysis engine in
+`analysis/`. Knowledge entries are private: the CLI reads them from
+`$AWH_KB_ROOT` (format: `docs/knowledge-format.md`), and none are committed
+here. `CONTRIBUTING.md` covers setup; `docs/quality-plan.md` is the current
+work queue, and its "Status and handoff" section is the place to start a
+session.
 
 ## Development pipeline
 

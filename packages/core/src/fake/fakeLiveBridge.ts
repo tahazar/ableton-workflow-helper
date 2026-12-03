@@ -99,7 +99,7 @@ function makeTrack(kind: FakeTrack["kind"], name: string, slots: number): FakeTr
 
 /**
  * Operator assistant support: a representative ~25-param subset of Operator's
- * real 195-param surface (knowledge/setup/device-parameter-surface.md),
+ * real 195-param surface (the `device-parameter-surface` knowledge entry),
  * matching its real naming style ("Osc-A Coarse", "Ae Attack", "Algorithm")
  * so `awh op apply`/`op match --apply` are exercised offline against real
  * names, not invented placeholders. Not exhaustive; enough to validate the

@@ -447,7 +447,9 @@ G5. `ci: Check knowledge executable blocks still parse`
     change executable content are visible.
 G6. `test(core): Check knowledge INDEX.md matches generator`
     `library/clips/INDEX.md` already has this test; `knowledge/INDEX.md`
-    does not.
+    does not. G5 and G6 now apply to the private repository the entries
+    moved to on 2026-12-03 (`docs/knowledge-format.md`); this repository
+    has no entries left to check.
 G7. LLM review (local half done)
     `REVIEW.md` at the repository root defines severity, what to skip
     (anything CI enforces), and the repository checks; each item is now
