@@ -306,7 +306,7 @@ export function parseBass808Spec(yamlText: string): Bass808Spec {
 // Data grounding (docs/design/bass-808.md): WaivOps HH-TRP full-n mining
 // record (library/measurements/waivops-hhtrp-full.json — n=15,000 real trap
 // loops, low-band/kick-808-proxy `position_prob` across the 16th grid; see
-// also knowledge/rhythm/waivops-drum-stats-pilot.md's HH-TRP section).
+// also the `waivops-drum-stats-pilot` knowledge entry's HH-TRP section).
 // Beat-1 anchoring reads only 49.4% (position 0), far from universal, and
 // the off-beat "&" positions are far from rare: position 2 (the "&" of beat
 // 1) 18.1%, position 6 (the "&" of beat 2) 24.3%, position 10 (the "&" of

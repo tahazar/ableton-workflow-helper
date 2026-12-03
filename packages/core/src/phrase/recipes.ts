@@ -8,7 +8,7 @@
  * ends on a spec.resolveDegrees pitch in spec.responseRegister, and leaves
  * spec.restMinBeats of tail before the returned lengthBeats (rounded up to
  * a whole bar). These are the "rest is the question mark" / "answers
- * resolve" principles from knowledge/arrangement/call-response-rest-placement.md and
+ * resolve" principles from the `call-response-rest-placement` knowledge entry and
  * call-response-drop-grammar.md.
  */
 import type { NoteSpec } from "../bridge/types.js";
@@ -150,7 +150,7 @@ export const invertAnswer: ResponseRecipe = (callNotes, scale, spec, rng) => {
 
 /**
  * `displaced-echo`: rhythm rotated onto complementary beats (hocketing, see
- * knowledge/arrangement/call-response-drop-grammar.md); the first hit lands
+ * the `call-response-drop-grammar` knowledge entry); the first hit lands
  * on the beat (kick alignment).
  */
 export const displacedEcho: ResponseRecipe = (callNotes, scale, spec, rng) => {

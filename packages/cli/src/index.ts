@@ -113,6 +113,7 @@ import {
   LibraryStore,
   applyPipeline,
   createGatewayServer,
+  findKnowledgeRoot,
   findLibraryRoot,
   gzipAlc,
   inspectAlcTemplate,
@@ -131,6 +132,7 @@ import {
   writePack,
   GM_DRUM_KIT,
   KnowledgeStore,
+  missingKnowledgeRootHint,
   clampNotesToLength,
   clipLengthBeats,
   drumFill,
@@ -2854,13 +2856,12 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
 
   // ---------------------------------------------------------------------------
   // Knowledge base: tiered, executable-first entries; open-ended topics;
-  // measurement records surfaced alongside. See knowledge/README.md.
+  // measurement records surfaced alongside. See docs/knowledge-format.md.
   // ---------------------------------------------------------------------------
 
   function knowledgeStore(): KnowledgeStore {
-    const root = repoRoot();
     return new KnowledgeStore(
-      join(root, "knowledge"),
+      findKnowledgeRoot(),
       join(findLibraryRoot(), "measurements"),
       join(findLibraryRoot(), "references"),
     );
@@ -2868,7 +2869,7 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
 
   const kb = program
     .command("kb")
-    .description("Browse the knowledge base (knowledge/ + measurement records)");
+    .description("Browse the knowledge base ($AWH_KB_ROOT + measurement records)");
 
   kb.command("list")
     .description("List knowledge entries")
@@ -2877,14 +2878,17 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
     .option("--tier <tier>", "verified | sourced | draft")
     .action(async (cmdOpts: { topic?: string; tag?: string; tier?: string }) => {
       const opts = program.opts<GlobalOpts>();
-      const entries = await knowledgeStore().listEntries({
+      const store = knowledgeStore();
+      const entries = await store.listEntries({
         ...(cmdOpts.topic ? { topic: cmdOpts.topic } : {}),
         ...(cmdOpts.tag ? { tag: cmdOpts.tag } : {}),
         ...(cmdOpts.tier ? { tier: cmdOpts.tier } : {}),
       });
       output(opts, entries, () =>
         entries.length === 0
-          ? "no matching knowledge entries"
+          ? existsSync(store.root)
+            ? "no matching knowledge entries"
+            : missingKnowledgeRootHint(store.root)
           : entries
               .map(
                 (e) =>
@@ -2899,8 +2903,15 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
     .description("List knowledge topics (discovered from the tree)")
     .action(async () => {
       const opts = program.opts<GlobalOpts>();
-      const topics = await knowledgeStore().listTopics();
-      output(opts, topics, () => (topics.length ? topics.join("\n") : "no topics yet"));
+      const store = knowledgeStore();
+      const topics = await store.listTopics();
+      output(opts, topics, () =>
+        topics.length
+          ? topics.join("\n")
+          : existsSync(store.root)
+            ? "no topics yet"
+            : missingKnowledgeRootHint(store.root),
+      );
     });
 
   kb.command("show <slug>")
@@ -2913,7 +2924,9 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
     });
 
   kb.command("index")
-    .description("Regenerate knowledge/INDEX.md (entries by topic + measurement records)")
+    .description(
+      "Regenerate INDEX.md in the knowledge root (entries by topic + measurement records)",
+    )
     .action(async () => {
       const opts = program.opts<GlobalOpts>();
       const content = await knowledgeStore().buildIndex();
@@ -4878,7 +4891,7 @@ function buildProgram(io: CliIo): { program: Command; exitCode: () => number } {
       const recipes = summarizeRecipeEntries(entries);
       output(opts, recipes, () =>
         recipes.length === 0
-          ? "no operator recipes yet — knowledge/sound-design/operator-recipe-*.md " +
+          ? "no operator recipes yet — add an operator-recipe-<name> knowledge entry " +
             "(see docs/design/operator-assistant.md)"
           : recipes
               .map(

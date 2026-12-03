@@ -58,11 +58,13 @@ Summary of `docs/lessons-learned.md`, which is binding:
   data (knowledge-entry specs), not edits to the built-ins.
 - Raw SDK parameter values are unmapped. Anything claiming a display value
   (dB, ms, a ratio) must cite an observed raw↔display pair recorded in
-  `knowledge/` or say it is unverified.
+  a knowledge entry or say it is unverified.
 
 ## Knowledge base entries
 
-Entries in `knowledge/` follow `knowledge/README.md`: tier discipline
+Knowledge entries are private and live outside this repository (the CLI
+reads them from `$AWH_KB_ROOT`), so don't add them here. They follow
+`docs/knowledge-format.md`: tier discipline
 (`verified` means checked against a real device or measurement, `sourced`
 requires citations you read, `draft` is anything constructed), no invented
 sources, and executable blocks must parse. Run the relevant command against

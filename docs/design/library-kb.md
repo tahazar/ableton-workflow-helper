@@ -11,7 +11,7 @@
 
 | Question | Decision |
 |---|---|
-| Where does it live | This repo: `library/` (assets) + `knowledge/` (wiki). Git-versioned, available to local and remote machines; one clone has everything |
+| Where does it live | This repo: `library/` (assets) + `knowledge/` (wiki). Git-versioned, available to local and remote machines; one clone has everything. Superseded 2026-12-03: the entries moved to the owner's private repository, and the CLI reads them from `$AWH_KB_ROOT` (`docs/knowledge-format.md`) |
 | What a saved clip captures | Notes + context: bar\|beat notation, tempo/scale/length, tags, source project reference. Device chains as separate param-snapshot recipes. Audio clips reference sample paths; no media copies in git |
 | Trust model | Tiered + executable-first: every entry carries runnable artifacts where possible; tier ∈ `verified` (owner tested in Live) / `sourced` (distilled from citable reference) / `draft` (agent-proposed, untested). The agent states the tier when it uses an entry |
 | Capture surfaces | All of: right-click in Live, CLI/agent command, and batch project distillation |

@@ -5,6 +5,7 @@
  * knowledge base surfaces with the failed lookup named and the store's
  * error (which carries the file path) as `cause`.
  */
+import { existsSync } from "node:fs";
 import {
   KnowledgeEntryNotFoundError,
   extractFencedBlock,
@@ -13,6 +14,7 @@ import {
   listBreakStyles,
   listDrumStyles,
   listPhraseStyles,
+  missingKnowledgeRootHint,
   type KnowledgeStore,
   type StoredKnowledgeEntry,
 } from "@awh/core";
@@ -66,7 +68,8 @@ const STYLE_KINDS = {
 export type StyleKindName = keyof typeof STYLE_KINDS;
 
 /**
- * Loads the entry with `slug`. A missing slug throws `unknownMessage`;
+ * Loads the entry with `slug`. A missing slug throws `unknownMessage`, with
+ * a pointer to AWH_KB_ROOT when the knowledge root itself is missing;
  * anything else is rethrown as "looking up <what> failed: ..." with the
  * store's error as `cause`.
  */
@@ -79,7 +82,12 @@ export async function loadNamedEntry(
   try {
     return await store.loadEntry(slug);
   } catch (err) {
-    if (err instanceof KnowledgeEntryNotFoundError) throw new Error(unknownMessage, { cause: err });
+    if (err instanceof KnowledgeEntryNotFoundError) {
+      const message = existsSync(store.root)
+        ? unknownMessage
+        : `${unknownMessage} (${missingKnowledgeRootHint(store.root)})`;
+      throw new Error(message, { cause: err });
+    }
     throw new Error(`looking up ${what} failed: ${(err as Error).message}`, { cause: err });
   }
 }
@@ -98,9 +106,9 @@ export async function resolveStyleSpec(
   const slug = `${kind.slugPrefix}${name}`;
   const unknownMessage = kind.builtins
     ? `unknown ${kind.label} "${name}" — built-ins: ${kind.builtins().join(", ")}; ` +
-      `data styles need a knowledge entry with slug ${slug} (see knowledge/README.md)`
+      `data styles need a knowledge entry with slug ${slug} (see docs/knowledge-format.md)`
     : `unknown ${kind.label} "${name}" — needs a knowledge entry with slug ${slug} ` +
-      "(see knowledge/README.md)";
+      "(see docs/knowledge-format.md)";
   const entry = await loadNamedEntry(store, slug, `${kind.label} "${name}"`, unknownMessage);
   const specText = extractFencedBlock(entry.body, kind.block);
   if (!specText) {

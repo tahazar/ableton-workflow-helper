@@ -6,7 +6,7 @@
  *    response pair from a PhraseSpec (weighted callCells, evolution plan,
  *    turnaround), two equal-length voices.
  *
- * See docs/design/phrase-engine.md and the knowledge/arrangement/* entries
+ * See docs/design/phrase-engine.md and the arrangement knowledge entries
  * it cites for the craft rules this encodes.
  */
 import type { NoteSpec } from "../bridge/types.js";
@@ -169,7 +169,7 @@ export function generatePhrase(
       responseNotesThisCell = [];
     } else if (isTurnaroundCell && spec.turnaround === "extra-rest") {
       // Reset cue: keep only the resolving note, opening extra space ahead
-      // of the phrase boundary (knowledge/arrangement/drop-phrase-evolution.md).
+      // of the phrase boundary (the `drop-phrase-evolution` knowledge entry).
       responseNotesThisCell = baseResponse.notes.slice(-1);
     }
     for (const n of responseNotesThisCell) allResponse.push({ ...n, start: n.start + cellOffset });

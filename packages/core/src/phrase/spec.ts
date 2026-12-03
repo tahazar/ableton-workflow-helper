@@ -4,9 +4,9 @@
  * unknown keys are rejected, and defaults let a knowledge entry state only
  * what it changes.
  *
- * Craft ground truth for the shape below: knowledge/arrangement/
- * call-response-drop-grammar.md, call-response-rest-placement.md,
- * drop-phrase-evolution.md (see docs/design/phrase-engine.md).
+ * Craft ground truth for the shape below: the knowledge entries
+ * call-response-drop-grammar, call-response-rest-placement and
+ * drop-phrase-evolution (see docs/design/phrase-engine.md).
  */
 import { parse as parseYaml } from "yaml";
 

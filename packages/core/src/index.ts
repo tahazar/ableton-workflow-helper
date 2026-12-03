@@ -151,6 +151,8 @@ export {
 export {
   KnowledgeEntryNotFoundError,
   KnowledgeStore,
+  findKnowledgeRoot,
+  missingKnowledgeRootHint,
   type KnowledgeFilter,
   type ChopMapRecordSummary,
   type DrumStatsRecordSummary,

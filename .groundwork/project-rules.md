@@ -39,7 +39,8 @@ design against them too.
 12. **Licensing**: no GPL or AGPL dependencies (ADR-002), and nothing
     non-redistributable lands (SDK files, Ableton documentation, third-party
     audio, `.ablx` builds).
-13. **Knowledge entries** follow the tiers in `knowledge/README.md`, which
+13. **Knowledge entries** live outside this repository (`$AWH_KB_ROOT`) and
+    follow the tiers in `docs/knowledge-format.md`, which
     map onto source tiers: `verified` and `sourced` need Tier 1 evidence or
     a measurement; anything constructed is `draft`.
 14. **Tests use fakes, not mocks**: `awh serve-fake` and `fakeLiveBridge`

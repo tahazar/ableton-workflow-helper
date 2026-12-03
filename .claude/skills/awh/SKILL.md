@@ -202,7 +202,7 @@ awh drums mine <dir...> [--bpm N | --no-bpm-from-name] [--grid 16] [--save name]
   record into `library/measurements/` (same convention as
   `mix report --save`; `awh mix records` lists and shows both kinds). Zero
   audio files in the directory is a normal result (exit 0, states it,
-  writes nothing). See `knowledge/rhythm/waivops-drum-stats-pilot.md` for a
+  writes nothing). See the `waivops-drum-stats-pilot` knowledge entry for a
   worked example (pilot numbers vs. the built-in `HOUSE_STYLE_SPEC`/
   `TECHNO_STYLE_SPEC`/`TRAP_STYLE_SPEC` assumptions), and quote its
   pilot-sample-size caveat whenever you cite it.
@@ -228,7 +228,7 @@ awh drop phrase <target> [responseTarget] [--bars 8|16] [--style s] [--seed N]
   enters after a rest (the "question mark"), never on top of the call, and
   resolves to a stable low-register pitch (tonic/fifth by default) as the
   "answer" gesture. This is general call-and-response craft
-  (`knowledge/arrangement/call-response-drop-grammar`,
+  (the `call-response-drop-grammar` knowledge entry,
   `call-response-rest-placement`), not a specific artist's technique unless
   a style entry says otherwise.
 - `respond` is the everyday tool. Point it at a call clip the owner wrote
@@ -240,7 +240,7 @@ awh drop phrase <target> [responseTarget] [--bars 8|16] [--style s] [--seed N]
 - `phrase` starts from nothing. It generates both voices from a spec's
   weighted call cells, applies the spec's evolution plan (state the pair
   verbatim, then vary the call only while the response anchors; see
-  `knowledge/arrangement/drop-phrase-evolution`), and adds a turnaround
+  the `drop-phrase-evolution` knowledge entry), and adds a turnaround
   reset cue at each phrase boundary. `--variant` pins a named call cell
   (`awh kb show <phrase-style slug>` or the built-in's `callCells` names),
   like `drums gen --variant`.
@@ -544,7 +544,7 @@ awh op verify <ref.wav> <devicePath>            # closed-loop: audition + captur
   Tap M4L device (m4l/README.md) on the device's track/bus. It does not
   auto-iterate: report the score, let the owner tweak, then re-verify.
 - Raw `device.param` values have no verified display-unit curve beyond a
-  single Volume point (`knowledge/setup/device-parameter-surface.md`,
+  single Volume point (the `device-parameter-surface` knowledge entry,
   `compressor-raw-display-mapping.md`). Never claim a raw number means a
   specific ms/Hz/dB unless a knowledge entry says so.
 
@@ -602,10 +602,12 @@ awh chords <target> --progression "i-VI-III-VII" [--key "A minor"]
 
 ## Knowledge base (`awh kb` / `awh distill`): read before you reason
 
-`knowledge/<topic>/<slug>.md`: tiered (verified/sourced/draft),
-executable-first entries. Topics are open-ended (new domain = new
-directory). Saved mix reports (`library/measurements/`) are part of the
-same surface.
+`<topic>/<slug>.md` under the knowledge root: tiered
+(verified/sourced/draft), executable-first entries. Topics are open-ended
+(new domain = new directory). The entries are the owner's and private: the
+root is `$AWH_KB_ROOT` (the owner's private repository), never this public
+repository, so never add entries here. Format: `docs/knowledge-format.md`.
+Saved mix reports (`library/measurements/`) are part of the same surface.
 
 ```sh
 awh kb list [--topic t] [--tag t] [--tier t]   # browse entries
@@ -615,7 +617,9 @@ awh distill [-o file]                # dump the open project for curation
 ```
 
 - Retrieval first: before genre/technique/setup tasks, grep
-  `knowledge/INDEX.md` (or `awh kb list --topic <t>`). Read setup entries
+  `$AWH_KB_ROOT/INDEX.md` (or `awh kb list --topic <t>`). If `awh kb list`
+  reports no knowledge base, ask the owner where it is instead of
+  composing without it. Read setup entries
   (e.g. `sidechain-template`) before designing anything touching that part
   of the studio. Cite `slug [tier]` when applying an entry; never present a
   `draft` as fact.
@@ -1014,7 +1018,7 @@ pattern against real loops", "mine this sample pack for rhythm stats"):
 4. This is reporting only. Never edit `HOUSE_STYLE_SPEC`/
    `TECHNO_STYLE_SPEC`/`TRAP_STYLE_SPEC` in `grammars.ts`/`styleSpec.ts`
    from a mining result; those are hand-authored and locked. If the numbers
-   are worth acting on, write or extend a `knowledge/rhythm/` entry
+   are worth acting on, write or extend a `rhythm/` entry in the knowledge root
    comparing them to the built-in assumptions (see
    `waivops-drum-stats-pilot` for the format) and let the owner decide on
    any spec change separately, as its own reviewed edit.
@@ -1236,7 +1240,7 @@ scene 2", "stop everything", "let me hear that garage hat loop on drums"):
    tweak, then re-verify (measure, adjust, verify, as in mixing).
 
 **Sidechain ducking** ("tune my sidechain", "duck the bass to my kick",
-"set up sidechaining"). Read knowledge/setup/sidechain-template.md first:
+"set up sidechaining"). Read the `sidechain-template` knowledge entry first:
 the owner's template routes BASS/SAMPLES through a Sidechain bus with a
 MIDI "Trigger" track. Always start from the fit, then pick a strategy:
 1. Fit (all strategies): capture the DRUMS bus over a span starting on the
@@ -1295,7 +1299,7 @@ in F minor", "give me chords under this"):
 
 **Answer from / add to the knowledge base** ("what do we know about X",
 "how does <artist> do Y", "remember this", "save what we learned today"):
-1. Retrieval: `awh kb list --topic <t>` or grep `knowledge/INDEX.md` first.
+1. Retrieval: `awh kb list --topic <t>` or grep `$AWH_KB_ROOT/INDEX.md` first.
    If an entry covers it, `awh kb show <slug>`, apply its Executable
    section, and cite `slug [tier]`. Reason from scratch only when the KB is
    silent, and say so.
