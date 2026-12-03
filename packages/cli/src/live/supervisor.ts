@@ -963,6 +963,11 @@ class Supervisor {
   }
 
   private async pollNoLive(scan: LiveScan): Promise<void> {
+    if (this.record.cli !== undefined) {
+      // Left by row 19 when its group outlived SIGKILL; throws until it goes.
+      await this.stopHost();
+      await writeRecord(this.files, this.record);
+    }
     const live = scan.target[0];
     const waiting = [...this.waiters][0];
     if (live === undefined) {
@@ -983,10 +988,15 @@ class Supervisor {
     if (live === undefined || !(await verify(live))) {
       // Row 19 (AC-4).
       this.log("info", `Live PID ${live?.pid} exited; stopping the extension host`);
-      await this.stopHost();
-      delete this.record.live;
-      this.state = "noLive";
-      await writeRecord(this.files, this.record);
+      try {
+        await this.stopHost();
+      } finally {
+        // Live is gone either way; a host that outlived SIGKILL stays
+        // recorded, and pollNoLive stops it again.
+        delete this.record.live;
+        this.state = "noLive";
+        await writeRecord(this.files, this.record);
+      }
       return;
     }
     for (const extra of scan.target) {

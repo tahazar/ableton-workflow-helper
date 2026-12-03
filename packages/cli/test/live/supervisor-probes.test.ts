@@ -137,7 +137,23 @@ describe("live supervisor with slow probes", { timeout: 40_000 }, () => {
     const down = await rig.live("down", [], { env: { PATH: path } });
     expect(down.status).not.toBe(0);
     expect(down.stderr).toContain("still running after SIGKILL");
+    // After a few polls, so the record read is one the supervisor rewrote.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     const after = (await rig.readRecord()) as { cli?: { pid: number } } | undefined;
     expect(after?.cli?.pid).toBe(cli.cli.pid);
+  });
+
+  it("does not report a quit Live as up while its host outlives SIGKILL", async () => {
+    const rig = await makeLiveRig();
+    const flag = join(rig.dir, "phantom-group");
+    const path = await phantomHostInGroup(rig, flag);
+    expect((await rig.live("up", [], { env: { PATH: path } })).status).toBe(0);
+    const rec = (await rig.readRecord()) as { cli?: { pid: number } } | undefined;
+    if (rec?.cli === undefined) throw new Error("no recorded extensions-cli");
+    await writeFile(flag, String(rec.cli.pid));
+    expect((await rig.live("down", [], { env: { PATH: path } })).status).not.toBe(0);
+    const up = await rig.live("up", ["--timeout", "5"], { env: { PATH: path } });
+    expect(up.status).not.toBe(0);
+    expect(up.stderr).not.toContain("Live is up");
   });
 });
