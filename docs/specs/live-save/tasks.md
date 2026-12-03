@@ -31,7 +31,8 @@ work to reach `main` or branches from it.
 - [ ] 7. Run record fields, `isRunRecord`, `sameFile`, `pruneSetPaths`,
       start row 5 carrying the paths over for the same Live, `coldSet`,
       and the pending path recorded by rows 25 and 23. (AC-S4, AC-S16)
-- [ ] 8. Supervisor queue, host lock, write hold with release on every
+- [ ] 8. Supervisor queue with per-request deadlines, serialised
+      record writes, host lock, write hold with release on every
       failure path, and `busy` values, with `up` and `down` moved onto
       the queue and the lifecycle tests unchanged. (AC-S6, AC-S1,
       AC-S17)

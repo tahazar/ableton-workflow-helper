@@ -1,6 +1,6 @@
 # Design: save and new Set (`awh live save | new`, `down --save`)
 
-- Status: reviewed, 2026-12-02 (four fresh reviews; blocking findings fixed)
+- Status: reviewed, 2026-12-02 (five fresh reviews; blocking findings fixed)
 - Requirements: `requirements.md`; research: `research.md`
 - Builds on: `docs/specs/live-lifecycle/design.md` and its code in
   `packages/cli/src/live/` (implemented, not yet on `main`). Its terms,
@@ -79,7 +79,8 @@ its output streams as it goes, a hung `osascript` never stalls the
 supervisor's poll loop, and the code that presses menus stays out of
 the long-lived process. TCC attributes both processes to the same
 responsible app (M18 measured a shell and a detached child of it), so
-neither option is favoured on permissions.
+neither option is favoured on permissions, as far as measured: M18
+kept the parent shell open, and the closed-shell case is task 1.
 
 ### Option C: restart Live for each new Set
 
@@ -234,7 +235,7 @@ request that carried the Set. So every launch that carries a Set
 (`up --set` and a cold-start `new`) also sets `this.coldSet = { path,
 since }`, which row 26 leaves alone. Row 25 records `pendingSet` from
 `coldSet` for the Live it records, since the launch snapshot already
-ties that Live to this `open`. Row 23 and start row 5 record it only
+ties that Live to this `open`. Row 23 records it only
 for a Live whose start time is at or after `since`, compared at whole
 seconds: `Proc.startTime` is `ps`'s `lstart`, which has one-second
 resolution, so a Live started in the same second as `since` qualifies.
@@ -502,7 +503,10 @@ Denied reads stop the procedure at once and are never retried
    foreground, `open(1)`; AC-S2). When `open` exits non-zero,
    `releaseWrites()` and fail at once naming `open`'s exit code and
    stderr, that Live may still show the previous Set (saved in step
-   2), and that the new Set becomes savable only once Live shows it;
+   2) and now takes gateway writes again, that `awh` can no longer save
+   that Set, and that the new Set becomes savable only once Live shows
+   it. A `runTool` timeout (a `ProbeError` after 30 s) is reported the
+   same way, naming the timeout;
    the pending path and the created Project folder are kept, as AC-S16
    keeps them after step 4. Without a Live: `holdWrites("new")` as
    well, so no host starts before the window shows the new Set, then
@@ -511,7 +515,9 @@ Denied reads stop the procedure at once and are never retried
    `state`, `launch` and `coldSet` again, sets `this.launch`, `coldSet`
    and `state = "launching"` together, and only then calls `open`;
    `pollLaunching` therefore never sees `launching` without `launch`.
-   Row 22 also starts no launch while a `new` holds the queue. For
+   Row 22 also starts no launch while a `new` holds the queue or
+   `coldSet` is set, and `handleUp` refuses an `up --set` while
+   `coldSet` is set, as it refuses one during a launch today. For
    `new`, `startLaunch` refuses when its snapshot is not empty: a Live
    a person started after step 1 may hold an unsaved Set, and `open`
    into it would stop on "Save changes?". The refusal releases writes,
@@ -529,8 +535,11 @@ Denied reads stop the procedure at once and are never retried
    happen (AC-S16). The Project folder is kept after step 4.
 
 **`saveBeforeDown(host, deadline)`** (AC-S17): with the session's
-Live running, `holdWrites("down")`, `saveSet`, `unchangedCheck`. Any
-failure: `releaseWrites()` and fail; `down` then ends nothing. With no
+Live running, first `saveSet`'s steps 1 to 3 (its refusals, changing
+nothing, as `newSet` step 1 does), then `holdWrites("down")`, the rest
+of `saveSet`, and `unchangedCheck`. A refusal in steps 1 to 3 leaves
+the host untouched (AC-S4: "act on nothing"). Any later failure:
+`releaseWrites()` and fail; `down` then ends nothing. With no
 Live running: "nothing to save", and `down` continues. The hold stays
 on for the quit that follows; `handleDown` releases it when the quit
 fails (below).
@@ -553,8 +562,20 @@ fails (below).
   done nothing, and names the request ahead (AC-S6). `snapshot().busy`
   becomes `"up" | "save" | "new" | "down"`, the request holding the
   queue or, as today, `"up"` while waiters remain.
-- **Arrival checks.** Each `save`, `new` and `down` request first runs
-  `sessionMismatch` and the other-app scan, as `handleUp` does (AC-S3).
+- **Arrival checks.** Each `save`, `new` and `down --save` request first
+  runs `sessionMismatch` and the other-app scan, as `handleUp` does
+  (AC-S3). A plain `down` keeps its lifecycle checks unchanged.
+- **Deadlines in the queue.** Every queued request counts its wait
+  against its own timeout. A `save` or `new` whose deadline passes
+  while queued does nothing and answers that it timed out behind the
+  named request ahead, as `down` does (AC-S6), so a client that has
+  given up never has work done after it.
+- **Record writes.** `writeRecord` renames one temp file per process
+  (`session.json.<pid>.tmp`), which is atomic for one writer at a time.
+  The poll loop, the watcher and the queue's procedures now all write,
+  so every supervisor write goes through `this.saveRecord()`, which
+  chains calls on one promise so they never overlap. An error in the
+  watcher's write is logged at warn level and the loop goes on.
 - **Host lock.** `startHost` and `stopHost` run under one async mutex,
   `this.hostLock`. Today `startHost` runs from the poll loop and awaits
   `findExtensionsCli` and `identity` before it sets `record.cli`, so a
@@ -669,7 +690,9 @@ in Live.
   false. Any script containing `keystroke` or `key code` is logged as
   `forbidden` and fails; every test asserts no such event.
 - **Fake `open`** accepts `-g` before `-a` (today it requires `-a` as
-  its first argument). With a running fake Live and a file argument it writes
+  its first argument). On a cold start the fake Live writes
+  `live-ui.json` with its Set argument as `document` and `edited` true
+  (M16), so a cold-start `new` has a window to promote. With a running fake Live and a file argument it writes
   `live-ui.json` (`document` = the file, `edited` true, M16) per
   `switch: "now" | "after:<ms>" | "never"`.
 - **Fake app `Info.plist`.** The harness writes one into the fake
