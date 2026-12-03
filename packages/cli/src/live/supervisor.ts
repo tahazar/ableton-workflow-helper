@@ -218,6 +218,9 @@ class Supervisor {
   /** The poll in progress, so a down can wait for it before cleaning up. */
   private pollIteration: Promise<boolean> = Promise.resolve(true);
   private polling = false;
+  /** Set during a down: Live has exited, and row 7 has removed the socket. */
+  private downLiveEnded = false;
+  private socketGone = false;
   private blockedBy: number | "unidentified" | undefined;
   private launch:
     | { snapshot: Proc[]; at: number; set?: string; open?: { code: number; stderr: string } }
@@ -445,12 +448,13 @@ class Supervisor {
   private async handleUp(req: UpRequest, socket: Socket): Promise<void> {
     const refuse = (error: string) =>
       this.reply(socket, { result: { ok: false, error } satisfies UpResult });
+    if (this.ending) return refuse("failed: session ending");
     const mismatch = sessionMismatch(this.record, req);
     if (mismatch !== undefined) return refuse(mismatch);
     const scan = await scanLives(this.record.targetApp);
-    // After the scan, so a down that began during it, and has answered every
-    // waiter already, is seen.
-    if (this.ending) return refuse("failed: session ending");
+    // Again after the scan: a down that began during it has answered every
+    // waiter already.
+    if (this.endingNow()) return refuse("failed: session ending");
     if (scan.other.length > 0) return refuse(otherAppMessage(scan.other));
     if (req.set !== undefined) {
       if (this.state === "launching" && this.launch?.set !== req.set) {
@@ -579,20 +583,25 @@ class Supervisor {
     try {
       ended = await this.endSession(req, answer, socket);
     } catch (err) {
-      if (this.state !== "stopping") {
-        // Before row 7 nothing is torn down: the session goes on, still polled.
-        this.resume();
-        throw err;
-      }
-      return this.abandon(socket, err);
+      // Once the socket is gone no command could reach a resumed supervisor.
+      if (this.socketGone) return this.abandon(socket, err);
+      this.resume();
+      if (!this.downLiveEnded) throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      this.log("error", `ending the session failed after Live quit: ${message}`);
+      return answer({
+        ok: false,
+        liveEnded: true,
+        error: `Live quit, but ending the session failed: ${message}`,
+      });
     }
     // A refusal leaves the session as it was.
     if (!ended) this.resume();
   }
 
   /**
-   * Row 7 failed part way: the socket or the lock may already be gone, so
-   * resuming would leave a supervisor no command can reach. Answer the
+   * Row 7 failed after removing the socket, so resuming would leave a
+   * supervisor no command can reach. Answer the
    * down, release what is left, and exit; the next command finds the
    * record's processes and cleans up as after a crashed supervisor.
    */
@@ -604,7 +613,7 @@ class Supervisor {
     } catch (releaseErr) {
       this.log("warn", `releasing the lock failed: ${(releaseErr as Error).message}`);
     }
-    const result: DownResult = { ok: false, liveEnded: false, error: message };
+    const result: DownResult = { ok: false, liveEnded: this.downLiveEnded, error: message };
     socket.end(`${JSON.stringify({ result })}\n`, () => {
       this.server?.close();
       this.exitCode?.(this.finish(1));
@@ -666,12 +675,14 @@ class Supervisor {
         return false;
       }
       liveEnded = true;
+      this.downLiveEnded = true;
       this.log("info", `Live PID ${live.pid} exited${outcome.forced ? " after SIGTERM" : ""}`);
     }
     // Row 7.
     this.state = "stopping";
     await this.stopHost();
     await deleteRecord(this.files);
+    this.socketGone = true;
     await rm(this.files.socket, { force: true });
     await releaseLock(this.files, this.lock);
     this.log("info", "session ended by awh live down");
@@ -685,9 +696,15 @@ class Supervisor {
     return true;
   }
 
+  /** `ending`, read through a call so a check after an await is not narrowed away. */
+  private endingNow(): boolean {
+    return this.ending;
+  }
+
   /** Back to supervising after a down that did not end the session. */
   private resume(): void {
     this.ending = false;
+    this.downLiveEnded = false;
     if (this.state === "quitting" || this.state === "stopping") this.state = "connecting";
     if (!this.polling) void this.pollLoop();
   }
@@ -799,8 +816,8 @@ class Supervisor {
     try {
       if (!(await this.keepLock())) return false;
       await this.poll();
-      await this.keepRecord();
       polled = true;
+      await this.keepRecord();
     } catch (err) {
       // A failed probe is not an event: the state stays, and the next poll looks again.
       this.log("warn", `poll failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -869,7 +886,7 @@ class Supervisor {
     }
   }
 
-  /** `polled`: this turn's poll finished, so `attached` is current, not left from before a failure. */
+  /** `polled`: this turn's poll finished, so `attached` is current, not left from before a failed probe. */
   private async answerUps(polled: boolean): Promise<void> {
     const now = Date.now();
     for (const waiter of this.waiters) {
