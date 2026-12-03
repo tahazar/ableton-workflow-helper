@@ -771,16 +771,18 @@ class Supervisor {
     }
   }
 
+  /**
+   * Stops the recorded host. When its group outlives SIGKILL the record
+   * keeps it and this throws, so the caller's next attempt stops it again
+   * rather than taking its dying host for another process.
+   */
   private async stopHost(): Promise<void> {
     const cli = this.record.cli;
     if (
       cli !== undefined &&
       (await stopExtensionsCli(cli, this.record.targetApp, this.t.stopGraceMs)) === "lingering"
     ) {
-      this.log(
-        "warn",
-        `extensions-cli group ${cli.pid} outlived SIGKILL by ${this.t.stopGraceMs} ms; a port holder seen next may be its dying host`,
-      );
+      throw new Error(`extensions-cli group ${cli.pid} is still running after SIGKILL`);
     }
     this.cliChild = undefined;
     this.cliExit = undefined;

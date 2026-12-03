@@ -124,10 +124,13 @@ function signalGroup(pgid: number, signal: NodeJS.Signals): void {
   }
 }
 
+/** How long a SIGKILLed process may take to be gone before it counts as stuck. */
+const KILL_WAIT_MS = 2000;
+
 /**
  * Stops the process group led by the recorded `extensions-cli`: SIGTERM,
  * then SIGKILL after `graceMs` if a member remains, and waits up to
- * `graceMs` more for the group to go ("lingering" when it has not). A
+ * `KILL_WAIT_MS` for the group to go ("lingering" when it has not). A
  * group is signalled
  * only while it holds the recorded `cli` (verified) or a target-app
  * Extension Host: POSIX does not reuse a PID while a process group with
@@ -157,9 +160,10 @@ export async function stopExtensionsCli(
   }
   signalGroup(cli.pid, "SIGKILL");
   // Wait for the group to go, so the next poll does not find our dying
-  // host on the port and take it for another process. Bounded: a member
-  // stuck in the kernel can outlive SIGKILL.
-  const killDeadline = Date.now() + graceMs;
+  // host on the port and take it for another process. Polled, because the
+  // group's members are not this process's children and send no exit
+  // event here. Bounded: a member stuck in the kernel can outlive SIGKILL.
+  const killDeadline = Date.now() + KILL_WAIT_MS;
   while ((await ours()).length > 0 && Date.now() < killDeadline) await sleep(50);
   return (await ours()).length > 0 ? "lingering" : "stopped";
 }
@@ -167,8 +171,8 @@ export async function stopExtensionsCli(
 /**
  * Stops one verified process outside any group this session leads (a
  * recorded Extension Host whose group is gone): SIGTERM, then SIGKILL
- * after `graceMs`, and waits for it to stop verifying. True when it was
- * running.
+ * after `graceMs`, and waits up to `KILL_WAIT_MS` for it to stop
+ * verifying. True when it was running.
  */
 export async function stopProcess(proc: Proc, graceMs: number): Promise<boolean> {
   if (!(await verify(proc))) return false;
@@ -191,6 +195,8 @@ export async function stopProcess(proc: Proc, graceMs: number): Promise<boolean>
     if (!(await verify(proc))) return true;
   }
   signal("SIGKILL");
-  while (await verify(proc)) await sleep(50);
+  // Polled and bounded, as in stopExtensionsCli.
+  const killDeadline = Date.now() + KILL_WAIT_MS;
+  while ((await verify(proc)) && Date.now() < killDeadline) await sleep(50);
   return true;
 }
