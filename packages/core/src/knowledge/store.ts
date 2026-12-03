@@ -6,7 +6,7 @@
  */
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { findLibraryRoot } from "../library/store.js";
 import { parseKnowledgeEntry, serializeKnowledgeEntry, type KnowledgeEntry } from "./entry.js";
 
@@ -338,7 +338,7 @@ export class KnowledgeStore {
       );
       for (const r of records) {
         lines.push(
-          `| [${r.name}](../library/measurements/${r.name}.json) | ${r.saved} | ` +
+          `| [${r.name}](${this.recordLink(this.measurementsDir, r.name)}) | ${r.saved} | ` +
             `${r.lufsIntegrated.toFixed(1)} | ${r.tiltDbPerOct.toFixed(1)} | ${r.bpm ?? ""} | ` +
             `${r.findingsCount} | ${basename(r.file)} |`,
         );
@@ -355,7 +355,7 @@ export class KnowledgeStore {
       );
       for (const r of drumStats) {
         lines.push(
-          `| [${r.name}](../library/measurements/${r.name}.json) | ${r.saved} | ` +
+          `| [${r.name}](${this.recordLink(this.measurementsDir, r.name)}) | ${r.saved} | ` +
             `${r.dataset} | ${r.nLoops} | ${r.nSources} |`,
         );
       }
@@ -371,7 +371,7 @@ export class KnowledgeStore {
       );
       for (const r of chopMaps) {
         lines.push(
-          `| [${r.name}](../library/measurements/${r.name}.json) | ${r.saved} | ` +
+          `| [${r.name}](${this.recordLink(this.measurementsDir, r.name)}) | ${r.saved} | ` +
             `${r.nSlices} | ${r.bpm.toFixed(1)} | ${basename(r.file)} |`,
         );
       }
@@ -387,7 +387,7 @@ export class KnowledgeStore {
       );
       for (const r of references) {
         lines.push(
-          `| [${r.name}](../library/references/${r.name}.json) | ${r.saved ?? ""} | ` +
+          `| [${r.name}](${this.recordLink(this.referencesDir, r.name)}) | ${r.saved ?? ""} | ` +
             `${r.bpm?.toFixed(1) ?? ""} | ${r.sectionCount ?? ""} | ${r.file ? basename(r.file) : ""} |`,
         );
       }
@@ -396,5 +396,14 @@ export class KnowledgeStore {
     await mkdir(this.root, { recursive: true });
     await writeFile(join(this.root, "INDEX.md"), content, "utf8");
     return content;
+  }
+
+  /** Link from INDEX.md to a record, relative to the knowledge root: the
+   *  root may live in another repository than the library. */
+  private recordLink(dir: string | undefined, name: string): string {
+    // Records are listed only when their directory is set.
+    return relative(this.root, join(dir!, `${name}.json`))
+      .split(sep)
+      .join("/");
   }
 }

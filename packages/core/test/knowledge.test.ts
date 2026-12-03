@@ -59,7 +59,8 @@ describe("KnowledgeStore", () => {
   beforeEach(async () => {
     const base = await mkdtemp(join(tmpdir(), "awh-kb-"));
     root = join(base, "knowledge");
-    measurements = join(base, "measurements");
+    // The repository layout: knowledge/ beside library/measurements/.
+    measurements = join(base, "library", "measurements");
     store = new KnowledgeStore(root, measurements);
   });
   afterEach(async () => {
@@ -255,12 +256,12 @@ describe("reference records in the index", () => {
       const store = new KnowledgeStore(
         join(base, "knowledge"),
         undefined,
-        join(base, "references"),
+        join(base, "library", "references"),
       );
       await store.saveEntry(entry);
-      await mkdir(join(base, "references"), { recursive: true });
+      await mkdir(join(base, "library", "references"), { recursive: true });
       await writeFile(
-        join(base, "references", "my-ref-track.json"),
+        join(base, "library", "references", "my-ref-track.json"),
         JSON.stringify({
           saved: "2026-08-17",
           file: "/x/my-ref-track.wav",
@@ -293,5 +294,28 @@ describe("findKnowledgeRoot", () => {
     vi.stubEnv("AWH_LIBRARY", "/tmp/awh-lib/library");
     vi.stubEnv("AWH_KB_ROOT", "");
     expect(findKnowledgeRoot()).toBe("/tmp/awh-lib/knowledge");
+  });
+});
+
+describe("index links to records in another repository", () => {
+  it("links records relative to the knowledge root", async () => {
+    const base = await mkdtemp(join(tmpdir(), "awh-kblink-"));
+    try {
+      const store = new KnowledgeStore(
+        join(base, "private", "knowledge"),
+        join(base, "awh", "library", "measurements"),
+        join(base, "awh", "library", "references"),
+      );
+      await store.saveEntry(entry);
+      await mkdir(join(base, "awh", "library", "references"), { recursive: true });
+      await writeFile(
+        join(base, "awh", "library", "references", "my-ref-track.json"),
+        JSON.stringify({ saved: "2026-08-17", reference: { bpm: 128, sections: [] } }),
+      );
+      const index = await store.buildIndex();
+      expect(index).toContain("[my-ref-track](../../awh/library/references/my-ref-track.json)");
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   });
 });
