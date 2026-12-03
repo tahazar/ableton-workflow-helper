@@ -607,7 +607,8 @@ class Supervisor {
    * record's processes and cleans up as after a crashed supervisor.
    */
   private async abandon(socket: Socket, err: unknown): Promise<void> {
-    const message = `ending the session failed: ${err instanceof Error ? err.message : String(err)}`;
+    const reason = err instanceof Error ? err.message : String(err);
+    const message = `${this.downLiveEnded ? "Live quit, but " : ""}ending the session failed: ${reason}`;
     this.log("error", `${message}; the supervisor exits`);
     try {
       await releaseLock(this.files, this.lock);
