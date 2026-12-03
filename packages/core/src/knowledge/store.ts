@@ -6,7 +6,8 @@
  */
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { findLibraryRoot } from "../library/store.js";
 import { parseKnowledgeEntry, serializeKnowledgeEntry, type KnowledgeEntry } from "./entry.js";
 
 export interface StoredKnowledgeEntry extends KnowledgeEntry {
@@ -64,6 +65,24 @@ export class KnowledgeEntryNotFoundError extends Error {
     super(`No knowledge entry with slug "${slug}"`);
     this.name = "KnowledgeEntryNotFoundError";
   }
+}
+
+/**
+ * Locate the knowledge root: $AWH_KB_ROOT, else `knowledge/` beside the
+ * library root. The entries themselves are private and live outside this
+ * repository, so a real setup points AWH_KB_ROOT at that folder; the
+ * sibling default keeps an isolated AWH_LIBRARY (tests, scratch setups)
+ * self-contained.
+ */
+export function findKnowledgeRoot(startDir: string = process.cwd()): string {
+  const env = process.env.AWH_KB_ROOT;
+  if (env) return resolve(env);
+  return join(dirname(findLibraryRoot(startDir)), "knowledge");
+}
+
+/** Hint for messages when the knowledge root does not exist. */
+export function missingKnowledgeRootHint(root: string): string {
+  return `no knowledge base at ${root} — set AWH_KB_ROOT to your knowledge folder`;
 }
 
 export class KnowledgeStore {

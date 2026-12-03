@@ -1,11 +1,12 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   KnowledgeEntryNotFoundError,
   KnowledgeStore,
   extractFencedBlock,
+  findKnowledgeRoot,
   parseKnowledgeEntry,
   serializeKnowledgeEntry,
   type KnowledgeEntry,
@@ -274,5 +275,23 @@ describe("reference records in the index", () => {
     } finally {
       await rm(base, { recursive: true, force: true });
     }
+  });
+});
+
+describe("findKnowledgeRoot", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("returns AWH_KB_ROOT, resolved, when it is set", () => {
+    vi.stubEnv("AWH_LIBRARY", "/tmp/awh-lib/library");
+    vi.stubEnv("AWH_KB_ROOT", "/tmp/private-kb/./knowledge");
+    expect(findKnowledgeRoot()).toBe("/tmp/private-kb/knowledge");
+  });
+
+  it("returns knowledge/ beside the library root when AWH_KB_ROOT is unset", () => {
+    vi.stubEnv("AWH_LIBRARY", "/tmp/awh-lib/library");
+    vi.stubEnv("AWH_KB_ROOT", "");
+    expect(findKnowledgeRoot()).toBe("/tmp/awh-lib/knowledge");
   });
 });

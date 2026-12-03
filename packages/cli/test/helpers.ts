@@ -31,8 +31,14 @@ export interface CliResult {
  * test sees the change. `status` is the exit code the binary would exit
  * with.
  */
+/** Variables a developer's shell may set that would point a test at their
+ *  real data; cleared for the run unless the test passes them. */
+const ISOLATED_ENV = ["AWH_KB_ROOT"];
+
 export async function runCli(args: string[], env: Record<string, string> = {}): Promise<CliResult> {
-  const saved = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
+  const cleared = ISOLATED_ENV.filter((key) => !(key in env));
+  const saved = [...Object.keys(env), ...cleared].map((key) => [key, process.env[key]] as const);
+  for (const key of cleared) delete process.env[key];
   Object.assign(process.env, env);
   let stdout = "";
   let stderr = "";
