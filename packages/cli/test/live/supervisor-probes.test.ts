@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { makeLiveRig, type LiveRig } from "./harness.js";
+import { componentLine, makeLiveRig, type LiveRig } from "./harness.js";
 
 /**
  * The supervisor when its probes are slow or fail: waiting `up` requests
  * still get their AC-16 answer, and a down that fails part way leaves a
- * supervisor that takes the next down.
+ * supervisor that takes the next down and says whether Live quit.
  */
 
 const REAL_LSOF = ["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"].find((p) => existsSync(p));
@@ -48,6 +48,24 @@ async function slowPsForSupervisor(rig: LiveRig, flag: string, seconds: number):
   return `${dir}:${rig.env.PATH ?? ""}`;
 }
 
+/**
+ * A PATH whose `ps -axo pid=,pgid=,comm=` (the process table that stopping
+ * the extension host reads, and nothing before it) sleeps `seconds` when
+ * the supervisor calls it.
+ */
+async function slowProcessTableForSupervisor(rig: LiveRig, seconds: number): Promise<string> {
+  if (REAL_PS === undefined) throw new Error("these tests need ps");
+  const dir = join(rig.dir, "slow-table");
+  await mkdir(dir);
+  const path = join(dir, "ps");
+  await writeFile(
+    path,
+    `#!/bin/sh\nif [ "$*" = "-axo pid=,pgid=,comm=" ]; then\n  case "$("${REAL_PS}" -o command= -p $PPID)" in\n    *" live supervise "*) sleep ${seconds} ;;\n  esac\nfi\nexec "${join(rig.dir, "bin", "ps")}" "$@"\n`,
+  );
+  await chmod(path, 0o755);
+  return `${dir}:${rig.env.PATH ?? ""}`;
+}
+
 describe("live supervisor with slow probes", { timeout: 40_000 }, () => {
   it("answers a waiting up with its timeout message while every poll fails", async () => {
     const rig = await makeLiveRig();
@@ -75,5 +93,17 @@ describe("live supervisor with slow probes", { timeout: 40_000 }, () => {
     expect(second.stderr).toBe("");
     expect(second.status).toBe(0);
     expect(rig.supervisorPids().filter((pid) => rig.alive(pid))).toEqual([]);
+  });
+
+  it("says Live quit and keeps answering when stopping the host fails after the quit", async () => {
+    const rig = await makeLiveRig();
+    const path = await slowProcessTableForSupervisor(rig, 3);
+    const up = await rig.live("up", [], { env: { PATH: path } });
+    expect(up.status).toBe(0);
+    const down = await rig.live("down", [], { env: { PATH: path } });
+    expect(down.status).not.toBe(0);
+    expect(down.stderr).toContain("Live quit, but ending the session failed");
+    const status = await rig.live("status", [], { env: { PATH: path } });
+    expect(componentLine(status.stdout, "Supervisor")).toMatch(/up/);
   });
 });

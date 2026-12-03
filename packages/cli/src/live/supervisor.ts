@@ -585,8 +585,9 @@ class Supervisor {
     } catch (err) {
       // Once the socket is gone no command could reach a resumed supervisor.
       if (this.socketGone) return this.abandon(socket, err);
+      const liveEnded = this.downLiveEnded;
       this.resume();
-      if (!this.downLiveEnded) throw err;
+      if (!liveEnded) throw err;
       const message = err instanceof Error ? err.message : String(err);
       this.log("error", `ending the session failed after Live quit: ${message}`);
       return answer({
