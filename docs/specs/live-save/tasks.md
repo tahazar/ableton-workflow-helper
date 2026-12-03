@@ -11,14 +11,14 @@ work to reach `main` or branches from it.
       reads still work after the shell that started it closes. Record
       both in `research.md` (U2) and fix the classifier rule in
       `design.md` if the text differs. (AC-S19)
-- [ ] 2. Acceptance tests for every criterion, against the fakes as
-      they will be extended, reviewed before any code; they fail for
-      the missing commands. (all)
-- [ ] 3. Fakes: `osascript` dispatch on `-- awh:<op>` with the UI modes,
-      the forbidden-keystroke log, the `open` Set switch, and
-      an `Info.plist` with `CFBundleShortVersionString` in the fake
-      app, and a fake `plutil`.
-      (AC-S2, test support)
+- [ ] 2. Fakes: `osascript` dispatch on `-- awh:<op>` with the UI modes,
+      the forbidden-keystroke log, the `open` Set switch (with `-g`),
+      the cold-start `live-ui.json`, an `Info.plist` with
+      `CFBundleShortVersionString` in the fake app, and a fake
+      `plutil`. (AC-S2, test support)
+- [ ] 3. Acceptance tests for every criterion against those fakes,
+      reviewed before any code; they fail for the missing commands.
+      (all)
 - [ ] 4. `live/ui.ts`: the four calls, error classification and the
       press allowlist, with unit tests. (AC-S2, AC-S6, AC-S6a, AC-S18,
       AC-S19)

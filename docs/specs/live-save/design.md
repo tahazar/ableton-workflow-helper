@@ -1,6 +1,6 @@
 # Design: save and new Set (`awh live save | new`, `down --save`)
 
-- Status: reviewed, 2026-12-02 (five fresh reviews; blocking findings fixed)
+- Status: reviewed, 2026-12-02 (six fresh reviews; blocking findings fixed)
 - Requirements: `requirements.md`; research: `research.md`
 - Builds on: `docs/specs/live-lifecycle/design.md` and its code in
   `packages/cli/src/live/` (implemented, not yet on `main`). Its terms,
@@ -247,7 +247,8 @@ hidden for about a minute, M20). Within that window, a Live a person
 starts by hand would be taken for the one `open` started; the pending
 path then never promotes unless that Live shows the Set, and `save`
 says Live has not shown it.
-Row 24 (`open` failed) clears it too, and so does the end of the
+Row 24 (`open` failed) and row 26 (no Live appeared within the
+launch's timeout) clear it too, and so does the end of the
 session. This keeps AC-S4's and AC-S16's promise that the pending path
 is recorded once the PID is known, however long the start takes, and
 never ties it to a Live that `open` did not start.
@@ -260,9 +261,10 @@ the Set, the watcher promotes it as usual.
 
 Paths are compared by `sameFile(a, b)` in `set-file.ts`: equal device
 and inode when both exist, otherwise equal `realpath` of the folder plus
-the same base name (Terms, "Shows the Set"). `AXDocument` gives the
-resolved path (`/private/tmp/...` for a Set opened as `/tmp/...`, M13),
-so a string comparison would never match there.
+the same base name (Terms, "Shows the Set"). Whether `AXDocument`
+gives a Set opened through a symlinked folder (`/tmp`) as the resolved
+path is unmeasured (M13 opened them by their `/private/tmp` path), so
+the comparison does not depend on it.
 
 ### `live/ui.ts`
 
@@ -420,7 +422,8 @@ interface SetOpsHost {
   releaseWrites(): void;                            // clear hold; row 31 starts a host
   openInLive(path: string): Promise<{ code: number; stderr: string }>; // open -g -a
   launchWith(path: string): Promise<void>;          // coldSet + startLaunch(path)
-  waitForPromotion(path: string, deadline: number): Promise<"shown" | "timeout">;
+  waitForPromotion(path: string, deadline: number):
+    Promise<"shown" | "timeout" | { denied: UiFailure }>;
   waitForAttachedAfter(at: number, deadline: number): Promise<boolean>;
   log(level: "info" | "warn", message: string): void;
   timings: Timings;
@@ -471,7 +474,10 @@ Denied reads stop the procedure at once and are never retried
 (AC-S18).
 
 **`unchangedCheck`** (AC-S11a): `readMainWindow` shows the Set and
-`edited` is false. Anything else fails with AC-S11a's message.
+`edited` is false. `edited` true fails with AC-S11a's message. Another
+Set shown clears `set` (AC-S4) and fails with AC-S7's message; cannot
+tell fails saying the main window could not be read; a denied read
+fails as AC-S19 says.
 
 **`newSet(host, req, deadline)`** (AC-S12):
 
@@ -510,7 +516,9 @@ Denied reads stop the procedure at once and are never retried
    the pending path and the created Project folder are kept, as AC-S16
    keeps them after step 4. Without a Live: `holdWrites("new")` as
    well, so no host starts before the window shows the new Set, then
-   `launchWith(dest)`. `startLaunch` changes so that it takes its
+   `launchWith(dest)`, which passes `-g` to `open` as the switch route
+   does (AC-S2; a plain `up --set` keeps the lifecycle's `open -a`).
+   `startLaunch` changes so that it takes its
    snapshot scan first and then, in one synchronous step, checks
    `state`, `launch` and `coldSet` again, sets `this.launch`, `coldSet`
    and `state = "launching"` together, and only then calls `open`;
@@ -526,7 +534,11 @@ Denied reads stop the procedure at once and are never retried
    that this `open` failed, `newSet` fails at once with its exit code
    and stderr instead of waiting for the deadline. The pending path is
    recorded when the PID is known (see "Run record").
-5. `waitForPromotion(dest, deadline)`. Then `releaseWrites()` (also on
+5. `waitForPromotion(dest, deadline)`. When the watcher's read was
+   denied, `releaseWrites()` and fail at once with AC-S19's message,
+   saying what was already done (the previous Set saved, the Project
+   folder created and opened) and that the new Set cannot be saved by
+   `awh` (AC-S7's unreadable case). Otherwise `releaseWrites()` (also on
    timeout, so the session has a host, AC-S16), and
    `waitForAttachedAfter(promotedAt, deadline)`: attached through a
    host whose `cli` was recorded after `promotedAt`. Both routes held
@@ -535,9 +547,10 @@ Denied reads stop the procedure at once and are never retried
    happen (AC-S16). The Project folder is kept after step 4.
 
 **`saveBeforeDown(host, deadline)`** (AC-S17): with the session's
-Live running, first `saveSet`'s steps 1 to 3 (its refusals, changing
-nothing, as `newSet` step 1 does), then `holdWrites("down")`, the rest
-of `saveSet`, and `unchangedCheck`. A refusal in steps 1 to 3 leaves
+Live running, first `saveSet`'s steps 1 to 3 as early refusals,
+changing nothing (as `newSet` step 1 does), then `holdWrites("down")`,
+then the whole `saveSet` from step 1, so the press-or-skip decision
+rests on a read made after writes stopped, then `unchangedCheck`. A refusal in steps 1 to 3 leaves
 the host untouched (AC-S4: "act on nothing"). Any later failure:
 `releaseWrites()` and fail; `down` then ends nothing. With no
 Live running: "nothing to save", and `down` continues. The hold stays
@@ -651,7 +664,7 @@ type SetResult = { ok: true; set: string; warnings?: string[] } | { ok: false; e
 | Command | Flags | Before contacting the supervisor |
 |---|---|---|
 | `awh live save` | `--timeout` (60 s), `--live`, `--port` | No supervisor: AC-S1's messages, using `scanLives` and `readRecord` to tell "Live not running" from "no supervisor" |
-| `awh live new <dest.als>` | `--template` (required), `--timeout` (60 s), `--live`, `--port` | No supervisor and no target Live: run AC-S6a's query (frontmost app) and step 1's checks (`checkDestination`, `readCreatorVersion`, `liveVersion` from `Info.plist`) in the client, so a refusal leaves no supervisor, lock or record behind; then start one as `liveUp` does (`startSupervisor`, command lock) and send `new`, which runs the checks again. No supervisor and a target Live: AC-S1's message |
+| `awh live new <dest.als>` | `--template` (required), `--timeout` (60 s), `--live`, `--port` | No supervisor and no target Live: run AC-S6a's query (frontmost app), step 1's checks (`checkTemplateFolder`, `checkDestination`, `readCreatorVersion`, `liveVersion` from `Info.plist`) and `liveUp`'s own pre-start checks (port, extension built, other-app Live) in the client, so a refusal leaves no supervisor, lock or record behind; then start one as `liveUp` does (`startSupervisor`, command lock) and send `new`, which runs the checks again. No supervisor and a target Live: AC-S1's message |
 | `awh live down --save` | the lifecycle flags | `--save` with `--end-supervisor`: refused. No supervisor: AC-S17's messages |
 
 All three refuse a `--timeout` not longer than the press timeout,
@@ -706,7 +719,8 @@ in Live.
   and without a pre-existing empty destination folder, and the failure
   branch of `createProject`'s writability check through a fake file
   system call that leaves `<dest.als>` read-only (`set-file.ts` takes
-  its `chmod` as a parameter, defaulting to `fs.promises.chmod`).
+  the `open` it creates files with as a parameter, defaulting to
+  `fs.promises.open`; the fake creates `<dest.als>` with mode `0o444`).
 - **Platform gate.** `chflags uchg` exists only on macOS; that one test
   case is skipped on other platforms with that reason in the skip
   message. The `0444` and `0555` cases run everywhere.
