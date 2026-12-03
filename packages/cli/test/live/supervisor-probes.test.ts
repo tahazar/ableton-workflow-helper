@@ -66,6 +66,24 @@ async function slowProcessTableForSupervisor(rig: LiveRig, seconds: number): Pro
   return `${dir}:${rig.env.PATH ?? ""}`;
 }
 
+/**
+ * A PATH whose process table (`ps -axo pid=,pgid=,comm=`) also lists a
+ * phantom Extension Host in the group named in the file `flag`: a member
+ * that never goes, as one stuck in the kernel would after SIGKILL.
+ */
+async function phantomHostInGroup(rig: LiveRig, flag: string): Promise<string> {
+  const dir = join(rig.dir, "phantom");
+  await mkdir(dir);
+  const path = join(dir, "ps");
+  const host = join(rig.app, "Contents", "Helpers", "ExtensionHost", "node");
+  await writeFile(
+    path,
+    `#!/bin/sh\n"${join(rig.dir, "bin", "ps")}" "$@"\nstatus=$?\nif [ "$*" = "-axo pid=,pgid=,comm=" ] && [ -e "${flag}" ]; then\n  echo "999999 $(cat "${flag}") ${host}"\nfi\nexit $status\n`,
+  );
+  await chmod(path, 0o755);
+  return `${dir}:${rig.env.PATH ?? ""}`;
+}
+
 describe("live supervisor with slow probes", { timeout: 40_000 }, () => {
   it("answers a waiting up with its timeout message while every poll fails", async () => {
     const rig = await makeLiveRig();
@@ -105,5 +123,21 @@ describe("live supervisor with slow probes", { timeout: 40_000 }, () => {
     expect(down.stderr).toContain("Live quit, but ending the session failed");
     const status = await rig.live("status", [], { env: { PATH: path } });
     expect(componentLine(status.stdout, "Supervisor")).toMatch(/up/);
+  });
+
+  it("keeps the host recorded and fails the down when its group outlives SIGKILL", async () => {
+    const rig = await makeLiveRig();
+    const flag = join(rig.dir, "phantom-group");
+    const path = await phantomHostInGroup(rig, flag);
+    const up = await rig.live("up", [], { env: { PATH: path } });
+    expect(up.status).toBe(0);
+    const cli = (await rig.readRecord()) as { cli?: { pid: number } } | undefined;
+    if (cli?.cli === undefined) throw new Error("no recorded extensions-cli");
+    await writeFile(flag, String(cli.cli.pid));
+    const down = await rig.live("down", [], { env: { PATH: path } });
+    expect(down.status).not.toBe(0);
+    expect(down.stderr).toContain("still running after SIGKILL");
+    const after = (await rig.readRecord()) as { cli?: { pid: number } } | undefined;
+    expect(after?.cli?.pid).toBe(cli.cli.pid);
   });
 });
