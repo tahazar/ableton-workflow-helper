@@ -246,9 +246,12 @@ is several times the slowest start seen (the Suite's window stayed
 hidden for about a minute, M20). Within that window, a Live a person
 starts by hand would be taken for the one `open` started; the pending
 path then never promotes unless that Live shows the Set, and `save`
-says Live has not shown it.
-Row 24 (`open` failed) and row 26 (no Live appeared within the
-launch's timeout) clear it too, and so does the end of the
+says Live has not shown it. Row 26 does not clear it, since a slow
+start must still get its pending path; while it is set, row 22 starts
+no second launch, so an `up` in that time waits for the Live already
+starting, and fails with row 26's "Live did not start" only if no Live
+appears within its own timeout.
+Row 24 (`open` failed) clears it too, and so does the end of the
 session. This keeps AC-S4's and AC-S16's promise that the pending path
 is recorded once the PID is known, however long the start takes, and
 never ties it to a Live that `open` did not start.
